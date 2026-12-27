@@ -32,6 +32,7 @@ func _init() -> void:
 	test_plan()
 	test_debug_couloirs()
 	test_monnaie()
+	test_stands()
 	print("")
 	print("=== %d tests réussis, %d échecs ===" % [passed, fails])
 	quit(1 if fails > 0 else 0)
@@ -675,3 +676,26 @@ func test_monnaie() -> void:
 			w3.tick()
 			g += 1
 		ok(String(sou.vm.error.get("msg", "")).contains(cas[1]), "monnaie/erreur %s" % cas[1], str(sou.vm.error))
+
+
+func test_stands() -> void:
+	var lv := load_level("stands")
+	# le parcours en largeur (le plus court en cases) prend la foule de plein fouet : il perd
+	var bfs := "def plus_court(depart, arrivee):\n    avant = {depart: depart}\n    file = [depart]\n    while len(file) > 0:\n        u = file.pop(0)\n        if u == arrivee:\n            break\n        for v in voisins(u):\n            if v not in avant:\n                avant[v] = u\n                file.append(v)\n    chemin = []\n    c = arrivee\n    while c != depart:\n        chemin = [c] + chemin\n        c = avant[c]\n    return chemin\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        for c in plus_court(position(), cible):\n            aller(c)\n        servir()\n"
+	var c := compile_all(lv, {"hop": bfs})
+	var wins := 0
+	for sd in range(1, 11):
+		if play(lv, c, sd).status == "victoire":
+			wins += 1
+	ok(wins <= 1, "stands/parcours en largeur : perd", "(%d/10 victoires)" % wins)
+	# erreurs : un pas trop grand, un mur, servir hors d'un stand, cout d'un mur
+	for cas in [["aller((1, 1))\n", "case voisine"], ["aller((6, 10))\naller((5, 10))\n", "obstacle"], ["servir()\n", "derrière aucun stand"], ["cout((0, 0))\n", "pas du sol"]]:
+		var w := World.new(lv, compile_all(lv, {"hop": cas[0]}), 1)
+		var g := 0
+		while w.status == "en_cours" and w.robots[0].vm.error.is_empty() and g < 50:
+			w.tick()
+			g += 1
+		ok(String(w.robots[0].vm.error.get("msg", "")).contains(cas[1]), "stands/erreur %s" % cas[1], str(w.robots[0].vm.error))
+	# le meilleur trajet du jeu (le fantôme d'Otto) : sans foule, c'est le plus court
+	var w0 := World.new(lv, compile_all(lv, lv.solutions), 1)
+	ok(int(w0._chemin_rapide(Vector2i(3, 2), Vector2i(15, 2), {}).temps) == 12, "stands/chemin le plus rapide sans foule")

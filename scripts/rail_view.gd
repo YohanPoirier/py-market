@@ -553,7 +553,9 @@ func _draw_main() -> void:
 			_draw_ligne(lay)
 		curios.draw(lay, "magasin")
 		var cls: Array = world.clients.filter(func(cl): return cl.state == "actif" or (cl.state == "attente" and cl.get("file", false)))
-		cls.sort_custom(func(a, b): return _thief_visual(a).y < _thief_visual(b).y)
+		if not world.foule.is_empty():
+			cls.append_array(_foule_gens(lay))  # (les gens des attroupements, rangés avec les clients)
+		cls.sort_custom(func(a, b): return _vis_y(a) < _vis_y(b))
 		# ordre de dessin autour de la porte : ceux qui sont dedans (ils « remontent » de derrière la
 		# façade), l'ouverture sombre, ceux qui passent la porte (assombris, masqués par la façade),
 		# la façade, puis le trottoir et ceux qui y marchent (devant la façade)
@@ -625,6 +627,9 @@ func _draw_robots_fg() -> void:
 			_draw_zip(lay, world.robots[i], i == hover)
 		elif world.store and world.robots[i].get("borne", false):
 			_draw_borne_fg(lay, world.robots[i], i == hover)
+		elif world.store and world.robots[i].get("hop", false):
+			_draw_cleaner(lay, world.robots[i], i == hover)
+			_draw_hop_fg(lay, world.robots[i])
 		elif world.store:
 			_draw_cleaner(lay, world.robots[i], i == hover)
 		else:
@@ -1990,6 +1995,8 @@ func _draw_store(lay: Dictionary) -> void:
 	for p in world.stains:
 		_draw_stain(_cell_rect(lay, lay.ox + p.x, lay.oy + p.y), p, world.stains[p])
 	_draw_etals(lay)
+	if not world.stands.is_empty():
+		_draw_marche_sol(lay)
 	# caisses (le caissier, derrière le comptoir, bouge : elles ne sont pas dans le calque fixe)
 	var furn: Array = []
 	for p in world.cells:
@@ -2370,6 +2377,8 @@ func _draw_store_static(lay: Dictionary) -> void:
 				_draw_fridge(rc, p)
 	_draw_fridge_signs(lay)
 	_draw_shelf_signs(lay)
+	for st in world.stands:
+		_draw_stand(lay, st)
 	_draw_store_shell(lay)
 
 
@@ -3537,7 +3546,7 @@ func _counter_lift(vp: Vector2) -> float:
 		for dy in [0, 1]:
 			var w := (fx if dx == 1 else 1.0 - fx) * (fy if dy == 1 else 1.0 - fy)
 			var au_dessus := Vector2i(x0 + dx, y0 + dy - 1)
-			if w > 0.0 and (world.cells.get(au_dessus, "") == "caisse" or (not world.borne.is_empty() and au_dessus == world.borne.case)):
+			if w > 0.0 and (world.cells.get(au_dessus, "") == "caisse" or world.cells.get(au_dessus, "") == "stand" or (not world.borne.is_empty() and au_dessus == world.borne.case)):
 				acc += w
 	return 0.32 * acc
 
@@ -4323,7 +4332,7 @@ func _draw_client(lay: Dictionary, cl: Dictionary) -> void:
 	var head := "profil"
 	if vert != 0:
 		head = "dos" if vert < 0 else "face"
-	elif cl.get("phase", "") == "regarde" and not angry:
+	elif (cl.get("phase", "") == "regarde" or cl.get("phase", "") == "stand") and not angry:
 		head = "dos"
 	elif cl.has("co") and cl.get("state", "") == "actif" and not angry:
 		var tco := _t_now() - float(cl.co.t0)
@@ -5696,3 +5705,298 @@ func _barre_suivant(p: Vector2, s: float) -> void:
 		draw_rect(r, Color.WHITE)
 		draw_rect(r, Color("#3d6fb6"), false, 1.0)
 		draw_string(font, Vector2(r.position.x + 3, r.end.y - 3 - fs * 0.12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#3d6fb6"))
+
+
+
+## ---------------------------------------------------------------------------------------------
+## Le marché frais (niveau « stands »). Les stands : une vitrine réfrigérée sur trois cases (le
+## vendeur, Hop, se tient derrière, le client devant), les produits sous la vitre, le nom sur le
+## devant. Autour des dégustations, la foule : plus c'est serré, plus le sol est orangé (et plus il
+## faut de temps pour passer).
+const STAND_THEMES := {
+	"boucherie": {"col": Color("#8e2430"), "titre": "BOUCHERIE", "produits": ["Poulet", "Jambon", "Saucisson", "Jambon", "Poulet"]},
+	"poissonnerie": {"col": Color("#1f5f8b"), "titre": "POISSONNERIE", "produits": ["Saumon", "Crevettes", "Huîtres", "Homard", "Citrons"]},
+	"fromagerie": {"col": Color("#b07a14"), "titre": "FROMAGERIE", "produits": ["Fromage", "Camembert", "Fromage", "Camembert", "Raisin"]},
+}
+
+
+func _stand_rect(lay: Dictionary, st: Dictionary) -> Rect2:
+	var c0: Vector2i = st.vitrine[0]
+	var r0 := _cell_rect(lay, lay.ox + c0.x, lay.oy + c0.y)
+	var s: float = lay.cell
+	return Rect2(r0.position.x + s * 0.04, r0.position.y + s * 0.10, s * float(st.vitrine.size()) - s * 0.08, s * 0.84)
+
+
+func _draw_stand(lay: Dictionary, st: Dictionary) -> void:
+	var s: float = lay.cell
+	var th: Dictionary = STAND_THEMES.get(String(st.nom), STAND_THEMES["fromagerie"])
+	var r := _stand_rect(lay, st)
+	var w := maxf(1.0, s * 0.014)
+	var col: Color = th.col
+	draw_set_transform(Vector2(r.get_center().x, r.end.y), 0.0, Vector2(1.0, 0.25))
+	draw_circle(Vector2.ZERO, r.size.x * 0.52, Color(0, 0, 0, 0.18))
+	draw_set_transform(Vector2.ZERO)
+	# dessus (côté vendeur) et vitre bombée
+	var top := r.position.y
+	var glass_b := top + s * 0.36  # bas de la vitre, haut du devant
+	_box(Rect2(r.position.x, top, r.size.x, s * 0.08), Color("#d9dde3"), s * 0.03, true, w)
+	var tray := Rect2(r.position.x + s * 0.06, top + s * 0.08, r.size.x - s * 0.12, glass_b - top - s * 0.08)
+	draw_rect(tray, Color("#eef3f6"))
+	if String(st.nom) == "poissonnerie":  # un lit de glace pilée
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 77
+		for k in int(r.size.x / s * 14.0):
+			draw_circle(Vector2(rng.randf_range(tray.position.x, tray.end.x), rng.randf_range(tray.position.y + tray.size.y * 0.45, tray.end.y)), s * 0.012, Color("#bcdcef"))
+	var prods: Array = th.produits
+	for k in prods.size():
+		var px := lerpf(tray.position.x + s * 0.20, tray.end.x - s * 0.20, float(k) / float(maxi(1, prods.size() - 1)))
+		ProductView.draw(self, Vector2(px, tray.end.y - s * 0.02), s * 0.34, prods[k])
+		# l'étiquette du prix, piquée devant
+		var tg := Rect2(px - s * 0.06, tray.end.y - s * 0.075, s * 0.12, s * 0.055)
+		draw_rect(tg, Color.WHITE)
+		draw_rect(tg, Color(0.6, 0.62, 0.66), false, 1.0)
+		draw_line(tg.position + Vector2(s * 0.02, tg.size.y * 0.5), tg.position + Vector2(tg.size.x - s * 0.02, tg.size.y * 0.5), Color(0.35, 0.37, 0.42), maxf(1.0, s * 0.008))
+	# la vitre : un reflet, le bord
+	var gl := PackedVector2Array([Vector2(r.position.x + s * 0.03, glass_b), Vector2(r.position.x + s * 0.10, top + s * 0.06),
+		Vector2(r.end.x - s * 0.10, top + s * 0.06), Vector2(r.end.x - s * 0.03, glass_b)])
+	draw_colored_polygon(gl, Color(0.75, 0.90, 1.0, 0.16))
+	draw_polyline(gl, Color(0.55, 0.62, 0.70), w, true)
+	draw_line(Vector2(r.position.x + s * 0.30, top + s * 0.10), Vector2(r.position.x + s * 0.22, glass_b - s * 0.04), Color(1, 1, 1, 0.55), maxf(1.0, s * 0.02))
+	# le devant : la couleur du stand, son nom, une plinthe
+	var front := Rect2(r.position.x, glass_b, r.size.x, r.end.y - glass_b)
+	_box(front, col, s * 0.04, true, w)
+	draw_rect(Rect2(front.position.x + w, front.end.y - s * 0.09, front.size.x - 2.0 * w, s * 0.09 - w), col.darkened(0.35))
+	draw_rect(Rect2(front.position.x + w, front.position.y + s * 0.04, front.size.x - 2.0 * w, s * 0.025), Color(1, 1, 1, 0.25))
+	_stand_picto(Vector2(front.position.x + s * 0.30, front.get_center().y - s * 0.03), s * 0.15, String(st.nom))
+	_stand_picto(Vector2(front.end.x - s * 0.42, front.get_center().y - s * 0.03), s * 0.15, String(st.nom))
+	# le panneau du stand, sur un mât au bout gauche (ni Hop derrière, ni le client devant ne le cachent)
+	var font := _font(true)
+	var mx := r.position.x + s * 0.12
+	draw_line(Vector2(mx, top + s * 0.02), Vector2(mx, top - s * 0.40), Color("#5c6370"), maxf(1.5, s * 0.03))
+	var fs := int(clampf(s * 0.14, 6, 40))
+	var tw := font.get_string_size(String(th.titre), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var board := Rect2(r.position.x - s * 0.02, top - s * 0.78, maxf(s * 0.98, tw + s * 0.16), s * 0.40)
+	_box(board, col, s * 0.05, true, w)
+	draw_rect(Rect2(board.position.x + s * 0.03, board.position.y + s * 0.03, board.size.x - s * 0.06, s * 0.02), Color(1, 1, 1, 0.35))
+	if fs >= 6:
+		draw_string(font, Vector2(board.position.x, board.position.y + board.size.y * 0.72 + fs * 0.30), String(th.titre), HORIZONTAL_ALIGNMENT_CENTER, board.size.x, fs, Color.WHITE)
+	_stand_picto(Vector2(board.get_center().x - s * 0.06, board.position.y + board.size.y * 0.34), s * 0.09, String(st.nom))
+
+
+## Le petit dessin au bout du nom : une cuisse de poulet, un poisson, un morceau de fromage.
+func _stand_picto(c: Vector2, r: float, nom: String) -> void:
+	var white := Color(1, 1, 1, 0.92)
+	match nom:
+		"boucherie":
+			draw_circle(c + Vector2(-r * 0.15, -r * 0.10), r * 0.62, white)
+			draw_line(c + Vector2(r * 0.25, r * 0.25), c + Vector2(r * 0.85, r * 0.85), white, maxf(1.5, r * 0.28))
+			draw_circle(c + Vector2(r * 0.95, r * 0.75), r * 0.18, white)
+			draw_circle(c + Vector2(r * 0.75, r * 0.95), r * 0.18, white)
+		"poissonnerie":
+			draw_set_transform(c, 0.0, Vector2(1.0, 0.55))
+			draw_circle(Vector2(-r * 0.10, 0), r * 0.75, white)
+			draw_set_transform(Vector2.ZERO)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.50, 0), c + Vector2(r * 1.05, -r * 0.45), c + Vector2(r * 1.05, r * 0.45)]), white)
+			draw_circle(c + Vector2(-r * 0.45, -r * 0.08), r * 0.10, Color(0, 0, 0, 0.6))
+		_:
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.9, r * 0.55), c + Vector2(r * 0.9, r * 0.55), c + Vector2(r * 0.9, -r * 0.10), c + Vector2(-r * 0.9, r * 0.10)]), white)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.9, r * 0.10), c + Vector2(r * 0.9, -r * 0.10), c + Vector2(r * 0.2, -r * 0.6)]), Color(1, 1, 1, 0.75))
+			for hp in [Vector2(-0.35, 0.32), Vector2(0.30, 0.25), Vector2(0.62, 0.36)]:
+				draw_circle(c + hp * r, r * 0.10, Color(0, 0, 0, 0.25))
+
+
+## Sous les gens : le sol orangé selon le monde qu'il y a (le coût pour y entrer), les tables des
+## dégustations, et les sonnettes des stands.
+func _draw_marche_sol(lay: Dictionary) -> void:
+	var s: float = lay.cell
+	var an: Array = world.level.get("foules", {}).get("anneaux", [9])
+	var kmax := float(an[0])
+	for c in world.foule:
+		var k := float(world.foule[c])
+		var rc := _cell_rect(lay, lay.ox + c.x, lay.oy + c.y).grow(-s * 0.03)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(1.0, 0.50, 0.10, 0.08 + 0.26 * (k - 1.0) / maxf(1.0, kmax - 1.0))
+		sb.set_corner_radius_all(int(s * 0.12))
+		draw_style_box(sb, rc)
+	var T := _t_now() + 1.0
+	for z in world.foule_zones:
+		if float(z.t0) <= T and T < float(z.t1):
+			_draw_degustation(lay, z)
+	for st in world.stands:
+		_draw_sonnette(lay, st, T)
+
+
+## La table de dégustation, au milieu de l'attroupement : une nappe, un plateau, un petit panneau.
+func _draw_degustation(lay: Dictionary, z: Dictionary) -> void:
+	var s: float = lay.cell
+	var cen := Vector2.ZERO
+	for c in z.cases:
+		cen += Vector2(c)
+	cen /= float(z.cases.size())
+	var p := Vector2(lay.x0 + (lay.ox + cen.x + 0.5) * s, lay.y0 + (lay.oy + cen.y + 0.5) * s)
+	draw_set_transform(p + Vector2(0, s * 0.12), 0.0, Vector2(1.0, 0.35))
+	draw_circle(Vector2.ZERO, s * 0.26, Color(0, 0, 0, 0.18))
+	draw_set_transform(Vector2.ZERO)
+	draw_rect(Rect2(p + Vector2(-s * 0.03, -s * 0.10), Vector2(s * 0.06, s * 0.22)), Color("#6b5a48"))
+	draw_set_transform(p + Vector2(0, -s * 0.12), 0.0, Vector2(1.0, 0.40))
+	draw_circle(Vector2.ZERO, s * 0.24, Color("#f4f1ea"))
+	draw_arc(Vector2.ZERO, s * 0.24, 0, TAU, 24, Color(0.55, 0.52, 0.48), maxf(1.0, s * 0.012) / 0.4, true)
+	draw_set_transform(Vector2.ZERO)
+	for k in 5:  # des petits cubes piqués sur des cure-dents
+		var q := p + Vector2(-s * 0.13 + float(k) * s * 0.065, -s * 0.13 + float(k % 2) * s * 0.02)
+		draw_rect(Rect2(q - Vector2(s * 0.018, s * 0.018), Vector2(s * 0.036, s * 0.03)), [Color("#f2c94c"), Color("#e07a5f"), Color("#f2c94c"), Color("#c9e4ca"), Color("#e07a5f")][k])
+
+
+## La sonnette du stand (côté client, au bord du comptoir) ; quand on vient de sonner, elle tremble.
+func _draw_sonnette(lay: Dictionary, st: Dictionary, T: float) -> void:
+	var s: float = lay.cell
+	var r := _stand_rect(lay, st)
+	var p := Vector2(r.end.x - s * 0.20, r.position.y + s * 0.37)
+	var dt := T - float(st.appel_t)
+	var shake := 0.0
+	if int(st.appel_t) >= 0 and dt >= 0.0 and dt < 1.2:
+		shake = sin(dt * 40.0) * s * 0.012
+	draw_rect(Rect2(p + Vector2(-s * 0.07, -s * 0.015), Vector2(s * 0.14, s * 0.03)), Color("#5c6370"))
+	draw_circle(p + Vector2(shake, -s * 0.03), s * 0.06, Color("#d6dbe2"))
+	draw_arc(p + Vector2(shake, -s * 0.03), s * 0.06, PI, TAU, 12, Color("#8a919c"), maxf(1.0, s * 0.012), true)
+	draw_circle(p + Vector2(shake, -s * 0.095), s * 0.015, Color("#8a919c"))
+	if int(st.appel_t) >= 0 and dt >= 0.0 and dt < 1.2:  # « dring ! »
+		for k in 2:
+			draw_arc(p + Vector2(0, -s * 0.04), s * (0.10 + 0.05 * float(k)), -PI * 0.85, -PI * 0.15, 8, Color(1.0, 0.75, 0.2, 0.9 - 0.3 * float(k)), maxf(1.0, s * 0.015), true)
+
+
+func _vis_y(cl: Dictionary) -> float:
+	return float(cl._vp.y) if cl.has("_vp") else _thief_visual(cl).y
+
+
+## Les gens des attroupements : deux par case au cœur, un sur une case sur deux autour ; tournés vers
+## la table ; ils s'écartent un peu quand Hop passe dans leur case.
+func _foule_gens(lay: Dictionary) -> Array:
+	var out: Array = []
+	var an: Array = world.level.get("foules", {}).get("anneaux", [9])
+	var hop := Vector2(-99, -99)
+	for rb in world.robots:
+		if rb.get("hop", false):
+			hop = Vector2(_smooth(rb.prev, rb.pos), _smooth(rb.pry, rb.ry))
+	var T := _t_now() + 1.0
+	var centres: Array = []
+	for z in world.foule_zones:
+		if float(z.t0) <= T and T < float(z.t1):
+			var cen := Vector2.ZERO
+			for c in z.cases:
+				cen += Vector2(c)
+			centres.append(cen / float(z.cases.size()))
+	for c in world.foule:
+		var k := int(world.foule[c])
+		var n := 2 if k >= int(an[0]) else (1 if an.size() > 1 and k >= int(an[1]) and (c.x + c.y) % 2 == 0 else 0)
+		for i in n:
+			var h := absi(hash([c.x, c.y, i, "foule"]))
+			var off := Vector2(float(h % 100) / 100.0 - 0.5, float((h / 100) % 100) / 100.0 - 0.5) * 0.45
+			if n == 2:
+				off.x += -0.22 if i == 0 else 0.22
+			var vp := Vector2(c) + off
+			var d := vp - hop
+			if absf(d.x) < 0.8 and absf(d.y) < 0.6:  # Hop passe : on s'écarte
+				vp.x += signf(d.x if d.x != 0.0 else 1.0) * (0.8 - absf(d.x)) * 0.5
+			var near := Vector2(c)
+			var bd := 1.0e9
+			for ce in centres:
+				if Vector2(ce).distance_to(Vector2(c)) < bd:
+					bd = Vector2(ce).distance_to(Vector2(c))
+					near = ce
+			var vert := 0
+			var face := 1.0 if near.x >= vp.x else -1.0
+			if absf(near.y - vp.y) > absf(near.x - vp.x):
+				vert = 1 if near.y > vp.y else -1
+			var tn := {}
+			for key in world.OUTFIT_SIZES:
+				tn[key] = absi(hash([h, key])) % int(world.OUTFIT_SIZES[key])
+			if not world.outfit_ok(tn):
+				tn.ac = 0
+			out.append({"state": "decor", "x": c.x, "ry": c.y, "face": face, "cart": false, "look": h % 100, "fache_until": 0, "tenue": tn,
+				"wt": Vector2i.ZERO, "wf": Vector2i.ZERO, "pwt": Vector2i.ZERO, "pwf": Vector2i.ZERO, "ws": 0, "_vp": vp, "_moving": false,
+				"_vert": vert, "_nohold": true, "_scale": 0.95})
+	return out
+
+
+## Par-dessus : Hop dans la foule (« Pardon ! »), Hop qui sert (le paquet), le client qui attend (sa
+## sonnette), et à l'arrivée le temps du trajet comparé au meilleur (le fantôme d'Otto).
+func _draw_hop_fg(lay: Dictionary, rb: Dictionary) -> void:
+	var s: float = lay.cell
+	var ci: CanvasItem = _ci
+	var font := _font(true)
+	var c: Vector2 = _robot_center(lay, rb)
+	var T := _t_now() + 1.0
+	# le tablier et le calot du vendeur
+	var feet := c + Vector2(0, s * 0.36)
+	var f := float(rb.facing)
+	var ap := PackedVector2Array([feet + Vector2(-s * 0.20 * f, -s * 0.50), feet + Vector2(s * 0.20 * f, -s * 0.50), feet + Vector2(s * 0.24 * f, -s * 0.17), feet + Vector2(-s * 0.24 * f, -s * 0.17)])
+	ci.draw_colored_polygon(ap, Color("#2c4a7a"))
+	for k in 4:  # tablier de commerçant, à rayures
+		var xx := -0.15 + 0.10 * float(k)
+		ci.draw_line(feet + Vector2(s * xx, -s * 0.49), feet + Vector2(s * xx * 1.15, -s * 0.18), Color(1, 1, 1, 0.55), maxf(1.0, s * 0.012))
+	ci.draw_polyline(ap + PackedVector2Array([ap[0]]), OUTL, maxf(1.0, s * 0.012), true)
+	ci.draw_line(feet + Vector2(-s * 0.18 * f, -s * 0.50), feet + Vector2(-s * 0.10 * f, -s * 0.80), Color("#2c4a7a"), maxf(1.0, s * 0.02))
+	var hat := PackedVector2Array([feet + Vector2(-s * 0.15, -s * 0.84), feet + Vector2(s * 0.15, -s * 0.84), feet + Vector2(s * 0.13, -s * 0.97), feet + Vector2(-s * 0.13, -s * 0.97)])
+	ci.draw_colored_polygon(hat, Color("#d64541"))
+	ci.draw_colored_polygon(PackedVector2Array([feet + Vector2(s * 0.10 * f, -s * 0.84), feet + Vector2(s * 0.30 * f, -s * 0.84), feet + Vector2(s * 0.26 * f, -s * 0.88), feet + Vector2(s * 0.10 * f, -s * 0.88)]), Color("#b0302c"))
+	ci.draw_polyline(hat + PackedVector2Array([hat[0]]), OUTL, maxf(1.0, s * 0.012), true)
+	# dans la foule : « Pardon ! »
+	var pt := float(rb.get("pardon_t", -99))
+	if T >= pt and T < pt + float(rb.get("pardon_k", 1)):
+		_bulle_txt(ci, c + Vector2(s * 0.20, -s * 1.05), "Pardon !", int(clampf(s * 0.16, 10, 18)))
+	# il sert : le paquet passe par-dessus la vitrine
+	var stt := float(rb.get("sert_t", -99))
+	if T >= stt and T < stt + float(world.STAND_SERVICE):
+		var k2 := clampf((T - stt) / float(world.STAND_SERVICE), 0.0, 1.0)
+		var pk := c + Vector2(s * 0.05, lerpf(s * 0.05, s * 0.80, k2))
+		ci.draw_rect(Rect2(pk - Vector2(s * 0.13, s * 0.09), Vector2(s * 0.26, s * 0.18)), Color("#e9dcc3"))
+		ci.draw_rect(Rect2(pk - Vector2(s * 0.13, s * 0.09), Vector2(s * 0.26, s * 0.18)), OUTL, false, 1.0)
+		ci.draw_line(pk + Vector2(0, -s * 0.09), pk + Vector2(0, s * 0.09), Color("#d64541"), maxf(1.0, s * 0.015))
+	# les clients qui attendent : une sonnette au-dessus de la tête
+	for st in world.stands:
+		if int(st.appel_t) >= 0 and int(st.servi_t) < 0:
+			var dv: Vector2i = st.devant
+			var bp := Vector2(lay.x0 + (lay.ox + dv.x + 0.5) * s + s * 0.30, lay.y0 + (lay.oy + dv.y) * s - s * 0.20)
+			var att := T - float(st.appel_t)
+			var pat := float(world.level.get("stands_cfg", {}).get("patience", 150))
+			ci.draw_circle(bp, s * 0.14, Color.WHITE)
+			ci.draw_arc(bp, s * 0.14, -PI / 2.0, -PI / 2.0 + TAU * clampf(fposmod(att, pat) / pat, 0.0, 1.0), 20, Color("#f2994a"), maxf(1.5, s * 0.025), true)
+			ci.draw_circle(bp + Vector2(0, s * 0.01), s * 0.06, Color("#c9a227"))
+			ci.draw_rect(Rect2(bp + Vector2(-s * 0.07, s * 0.04), Vector2(s * 0.14, s * 0.02)), Color("#8a6d12"))
+	# à l'arrivée : le temps du trajet, et le meilleur trajet en pointillés quand Hop a traîné
+	var dn: Dictionary = rb.get("dernier", {})
+	if not dn.is_empty() and T >= float(dn.t) and T < float(dn.t) + 4.0:
+		if dn.lent:
+			_pointilles(ci, lay, dn.chemin_opt, Color("#2fa84f"))
+		var txt := "%d s ✓" % int(dn.prevu) if not dn.lent else "%d s · le meilleur : %d s" % [int(dn.prevu), int(dn.opt)]
+		_bulle_txt(ci, c + Vector2(s * 0.10, -s * 1.30), txt, int(clampf(s * 0.15, 10, 17)), Color("#2fa84f") if not dn.lent else Color("#d64541"))
+
+
+func _bulle_txt(ci: CanvasItem, tip: Vector2, txt: String, fs: int, edge := OUTL) -> void:
+	var font := _font(true)
+	var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var r := Rect2(Vector2(tip.x - 8.0, tip.y - fs - 14.0), Vector2(tw + 14.0, fs + 10.0))
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(tip.x - 2, r.end.y - 1), Vector2(tip.x + 8, r.end.y - 1), tip]), Color.WHITE)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color.WHITE
+	sb.set_corner_radius_all(6)
+	sb.border_color = edge
+	sb.set_border_width_all(2 if edge != OUTL else 1)
+	sb.anti_aliasing = true
+	ci.draw_style_box(sb, r)
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(tip.x - 1, r.end.y - 2.5), Vector2(tip.x + 7, r.end.y - 2.5), tip - Vector2(0, 1.5)]), Color.WHITE)
+	ci.draw_string(font, Vector2(r.position.x + 7, r.end.y - 5 - fs * 0.1), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, edge if edge != OUTL else Color("#1a1d27"))
+
+
+## Un chemin de cases en pointillés (du centre d'une case à l'autre).
+func _pointilles(ci: CanvasItem, lay: Dictionary, cases: Array, col: Color) -> void:
+	var s: float = lay.cell
+	for i in range(1, cases.size()):
+		var a: Vector2i = cases[i - 1]
+		var b: Vector2i = cases[i]
+		var pa := Vector2(lay.x0 + (lay.ox + a.x + 0.5) * s, lay.y0 + (lay.oy + a.y + 0.62) * s)
+		var pb := Vector2(lay.x0 + (lay.ox + b.x + 0.5) * s, lay.y0 + (lay.oy + b.y + 0.62) * s)
+		for k in 3:
+			var u0 := float(k) / 3.0
+			ci.draw_line(pa.lerp(pb, u0), pa.lerp(pb, u0 + 0.18), col, maxf(2.0, s * 0.05), true)
