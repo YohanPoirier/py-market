@@ -29,7 +29,7 @@ func _init() -> void:
 				main.editors[sp.id].text = main.levels[i].solutions[sp.id]
 		main._on_run()
 		var guard := 0
-		while main.running and guard < 5000:
+		while main.running and guard < 9000:
 			main._process(0.1)
 			guard += 1
 		await process_frame

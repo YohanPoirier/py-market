@@ -558,9 +558,15 @@ func _draw_main() -> void:
 		# façade), l'ouverture sombre, ceux qui passent la porte (assombris, masqués par la façade),
 		# la façade, puis le trottoir et ceux qui y marchent (devant la façade)
 		var door_row := float(world.sidewalk_y - 1)
+		var borne_faite: bool = world.borne.is_empty()  # la borne dépasse vers le haut : devant ceux de la rangée du dessus
 		for cl in cls:
 			if _thief_visual(cl).y < door_row:
+				if not borne_faite and _thief_visual(cl).y >= float(world.borne.case.y):
+					_draw_borne(self, lay)
+					borne_faite = true
 				_draw_client(lay, cl)
+		if not borne_faite:
+			_draw_borne(self, lay)
 		if world.evac:
 			_draw_evac(lay)
 		_draw_door_openings(lay)
@@ -617,6 +623,8 @@ func _draw_robots_fg() -> void:
 			_draw_centrale(lay, world.robots[i], i == hover)
 		elif world.store and world.robots[i].get("suiveur", false):
 			_draw_zip(lay, world.robots[i], i == hover)
+		elif world.store and world.robots[i].get("borne", false):
+			_draw_borne_fg(lay, world.robots[i], i == hover)
 		elif world.store:
 			_draw_cleaner(lay, world.robots[i], i == hover)
 		else:
@@ -729,6 +737,9 @@ func _draw_hud() -> void:
 		var broken: bool = rb.hs
 		if rb.get("trieuse", false):  # la tour est haute : son cerveau et son étiquette sont tout en haut
 			c = Vector2(c.x, c.y + cell * 0.40 - float(world.tri_pile.size()) * TRI_CH * cell - cell * 0.30)
+		elif rb.get("borne", false):  # la borne monte plus haut que la case : l'étiquette au-dessus de l'écran
+			var bb := _borne_base(lay)
+			c = Vector2(bb.x, bb.y - cell * BORNE_H + cell * 0.78 - 22.0)
 		if rb.vm.thinking and not broken:
 			_draw_thinking(Rect2(c + Vector2(cell * 0.10, -cell * (0.75 + 0.4 * sl.sc)), Vector2(cell * 0.9, cell * 0.9) * sl.sc))
 		var label := String(rb.nom) + (" (HS)" if broken else "")
@@ -3728,7 +3739,7 @@ func _paying_at(k: Vector2i) -> bool:
 			continue
 		var t := _t_now() - float(cl.co.t0)
 		var t1: float = world.checkout_price_at(cl.co) + world.CO_PRICE
-		if t >= t1 and t < t1 + world.CO_PAY:
+		if t >= t1 and t < t1 + world.CO_PAY and int(cl.co.get("billet", 0)) == 0:
 			return true
 	return false
 
@@ -4300,8 +4311,8 @@ func _draw_client(lay: Dictionary, cl: Dictionary) -> void:
 	var head := "profil"
 	if vert != 0:
 		head = "dos" if vert < 0 else "face"
-	elif cl.get("phase", "") == "regarde" and not angry:
-		head = "dos"
+	elif (cl.get("phase", "") == "regarde" or cl.get("phase", "") == "borne") and not angry:
+		head = "dos"  # (devant la borne : il regarde l'écran)
 	elif cl.has("co") and cl.get("state", "") == "actif" and not angry:
 		var tco := _t_now() - float(cl.co.t0)
 		var tt1: float = world.checkout_price_at(cl.co)
@@ -4441,16 +4452,19 @@ func _draw_client(lay: Dictionary, cl: Dictionary) -> void:
 		_person_xf(feet + Vector2(0, b), rot, Vector2(face * u, u))
 		_accessory(acc, head, hc, hair, T_TOP_COLS[(int(tn.tc) + 4) % T_TOP_COLS.size()] * modulate_person)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	if cl.has("co") and cl.get("state", "") == "actif":  # il paie : bulle avec une carte bancaire
+	if cl.has("co") and cl.get("state", "") == "actif":  # il paie : bulle avec sa carte bancaire, ou son billet
 		var co: Dictionary = cl.co
 		var t := _t_now() - float(co.t0)
 		var t1: float = world.checkout_price_at(co) + world.CO_PRICE
 		if t >= t1 and t < t1 + world.CO_PAY:
 			var bp := feet + Vector2(u * 0.42, -u * 0.98)  # à côté de sa tête, pour ne pas cacher le caissier
 			_speech(Rect2(bp - Vector2(u * 0.24, u * 0.30), Vector2(u * 0.48, u * 0.26)), bp + Vector2(-u * 0.12, 0))
-			var card := Rect2(bp - Vector2(u * 0.15, u * 0.26), Vector2(u * 0.30, u * 0.18))
-			_box(card, Color("#2f6fd1"), 3, true, 1.0)
-			draw_rect(Rect2(card.position + Vector2(u * 0.04, u * 0.05), Vector2(u * 0.07, u * 0.05)), Color("#f6d27a"))
+			if int(co.get("billet", 0)) > 0:
+				_billet(self, Rect2(bp - Vector2(u * 0.17, u * 0.265), Vector2(u * 0.34, u * 0.19)), int(co.billet))
+			else:
+				var card := Rect2(bp - Vector2(u * 0.15, u * 0.26), Vector2(u * 0.30, u * 0.18))
+				_box(card, Color("#2f6fd1"), 3, true, 1.0)
+				draw_rect(Rect2(card.position + Vector2(u * 0.04, u * 0.05), Vector2(u * 0.07, u * 0.05)), Color("#f6d27a"))
 	modulate_person = saved_mod
 	if int(cl.fache_until) > world.tick_n:  # bulle fâchée
 		var bp := feet + Vector2(face * u * 0.05, -u * 1.10)
@@ -5442,3 +5456,211 @@ func _draw_zip(lay: Dictionary, rb: Dictionary, hovered: bool) -> void:
 			_ci.draw_line(cc + Vector2(cos(an), sin(an)) * u * 0.06, cc + Vector2(cos(an), sin(an)) * u * 0.16, Color("#ffcf33"), maxf(1.5, u * 0.03))
 	if hovered:
 		_ci.draw_arc(c, u * 0.32, 0.0, TAU, 32, Color(1, 1, 1, 0.6), 2.0)
+
+
+## La borne de monnaie (niveau « monnaie ») : une colonne blanche à liseré bleu, posée au sol tout à
+## gauche de la caisse de Bip, qui dépasse le comptoir. En haut l'écran (à payer, payé, à rendre), puis
+## la fente où le client glisse son billet, puis le bac vitré où tombent les pièces, et l'autocollant
+## « espèces acceptées ». Les pièces rendues s'affichent aussi en grand dans une bulle (_draw_borne_fg).
+const BORNE_W := 0.56  # largeur (en cases)
+const BORNE_H := 1.30  # hauteur, depuis le sol
+const BORNE_BLEU := Color("#2f7fd6")
+const PIECE_COLS := {1: Color("#c7733f"), 4: Color("#c9ced6"), 6: Color("#f2c230")}  # cuivre, argent, or
+
+
+## Milieu du pied de la borne, au sol (contre le bout gauche du comptoir).
+func _borne_base(lay: Dictionary) -> Vector2:
+	var c: Vector2i = world.borne.case
+	var rc := _cell_rect(lay, lay.ox + c.x, lay.oy + c.y)
+	return Vector2(rc.end.x - rc.size.x * 0.30, rc.position.y + rc.size.x * 0.93)
+
+
+## Horloge de la borne : ce qui se passe au tick k s'anime à partir de k (voir _t_now).
+func _borne_t() -> float:
+	return _t_now() + 1.0
+
+
+## Les pièces déjà tombées dans le bac à l'instant T (leurs valeurs, dans l'ordre).
+func _borne_tombees(T: float) -> Array:
+	var out: Array = []
+	for e in world.borne.get("rendu", []):
+		if T >= float(e[1]) + 0.45:
+			out.append(int(e[0]))
+	return out
+
+
+## Une pièce vue de face : cuivre (1), argent (4) ou or (6), sa valeur gravée au milieu.
+func _piece(ci: CanvasItem, c: Vector2, r: float, v: int, a := 1.0) -> void:
+	var col: Color = PIECE_COLS.get(v, Color("#c9ced6"))
+	ci.draw_circle(c + Vector2(0, r * 0.14), r, Color(col.darkened(0.35), a))
+	ci.draw_circle(c, r, Color(col, a))
+	ci.draw_arc(c, r * 0.76, 0, TAU, 20, Color(col.darkened(0.16), a), maxf(1.0, r * 0.09), true)
+	ci.draw_arc(c, r, 0, TAU, 24, Color(OUTL, a), maxf(1.0, r * 0.11), true)
+	if r >= 4.5:
+		var fs := int(maxf(6.0, r * 1.15))
+		var ink := Color("#3a2a10") if v != 4 else Color("#2c3440")
+		ci.draw_string(_font(true), Vector2(c.x - r, c.y + fs * 0.36), str(v), HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, fs, Color(ink, a))
+
+
+## Un billet : vert, un rond au milieu, sa valeur dessus quand on peut la lire (v = 0 : sans valeur).
+func _billet(ci: CanvasItem, r: Rect2, v: int) -> void:
+	ci.draw_rect(r, Color("#5fae6e"))
+	ci.draw_rect(r.grow(-maxf(1.0, r.size.y * 0.12)), Color("#8fd19b"), false, maxf(1.0, r.size.y * 0.06))
+	ci.draw_circle(r.get_center(), r.size.y * 0.26, Color("#3f8f50"))
+	ci.draw_rect(r, OUTL, false, 1.0)
+	var fs := int(r.size.y * 0.46)
+	if v > 0 and fs >= 6:
+		ci.draw_string(_font(true), Vector2(r.position.x, r.get_center().y + fs * 0.36), str(v), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, Color.WHITE)
+
+
+func _draw_borne(ci: CanvasItem, lay: Dictionary) -> void:
+	var bo: Dictionary = world.borne
+	var b := _borne_base(lay)
+	var s: float = lay.cell
+	var w := maxf(1.0, s * 0.012)
+	var W := s * BORNE_W
+	var H := s * BORNE_H
+	var top := b.y - H
+	var T := _borne_t()
+	var actif: bool = bo.etat == "rendu"
+	ci.draw_colored_polygon(BipView.ell(b, W * 0.62, s * 0.05), Color(0, 0, 0, 0.18))
+	var body := BipView.rr(Rect2(b.x - W / 2.0, top, W, H), s * 0.06)
+	BipView.fill(ci, body, Color("#ffffff"), Color("#d6dce6"))
+	ci.draw_rect(Rect2(b.x - W / 2.0 + w, b.y - s * 0.10, W - 2.0 * w, s * 0.04), BORNE_BLEU)
+	ci.draw_rect(Rect2(b.x - W / 2.0 + w, b.y - s * 0.06, W - 2.0 * w, s * 0.06 - w), Color("#9aa3b0"))
+	BipView.loop(ci, body, OUTL, w)
+	# l'écran : ce que le client doit, ce qu'il a donné, ce qu'il reste à lui rendre (qui descend à
+	# chaque pièce) ; des tirets quand personne n'est là
+	var scr := Rect2(b.x - W * 0.42, top + s * 0.06, W * 0.84, s * 0.40)
+	ci.draw_colored_polygon(BipView.rr(scr, s * 0.03), Color("#1a2235"))
+	BipView.loop(ci, BipView.rr(scr, s * 0.03), OUTL, w)
+	var montre: bool = actif and T >= float(bo.t_in) + 0.5  # (le billet est passé dans la fente)
+	var reste := int(bo.paye) - int(bo.du)
+	for v in _borne_tombees(T):
+		reste -= int(v)
+	var vals := ["%d ₽" % int(bo.du), "%d ₽" % int(bo.paye), "%d ₽" % reste] if montre else ["–", "–", "–"]
+	var noms := ["À payer", "Payé", "À rendre"]
+	var cols := [Color("#ffffff"), Color("#7fe3ff"), Color("#ffb53d")]
+	var fs := int(clampf(s * 0.050, 5, 40))
+	var fv := int(clampf(s * 0.070, 6, 52))
+	var font := _font(true)
+	for k in 3:
+		var y: float = scr.position.y + scr.size.y * (1.0 + 2.0 * float(k)) / 6.0
+		if fs >= 7:  # (de loin, on garde les valeurs, de la couleur de leur ligne)
+			ci.draw_string(font, Vector2(scr.position.x + s * 0.03, y + fs * 0.36), noms[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(cols[k], 0.8))
+			ci.draw_string(font, Vector2(scr.position.x, y + fv * 0.36), vals[k], HORIZONTAL_ALIGNMENT_RIGHT, scr.size.x - s * 0.03, fv, cols[k])
+		else:
+			ci.draw_string(font, Vector2(scr.position.x, y + fv * 0.36), vals[k], HORIZONTAL_ALIGNMENT_CENTER, scr.size.x, fv, cols[k])
+		if k < 2:
+			ci.draw_line(Vector2(scr.position.x + s * 0.03, y + scr.size.y / 6.0), Vector2(scr.end.x - s * 0.03, y + scr.size.y / 6.0), Color(1, 1, 1, 0.12), maxf(1.0, s * 0.005))
+	# la fente : le billet y entre quand le client arrive
+	var fy := scr.end.y + s * 0.08
+	if actif and T >= float(bo.t_in) and T < float(bo.t_in) + 0.5:
+		var kb := (T - float(bo.t_in)) / 0.5
+		var bh := s * 0.15 * (1.0 - kb)
+		if bh > 1.0:
+			_billet(ci, Rect2(b.x - W * 0.14, fy - bh, W * 0.28, bh), 0)
+	ci.draw_colored_polygon(BipView.rr(Rect2(b.x - W * 0.22, fy - s * 0.03, W * 0.44, s * 0.06), s * 0.02), Color("#8d95a3"))
+	ci.draw_rect(Rect2(b.x - W * 0.15, fy - s * 0.008, W * 0.30, s * 0.016), Color("#1b1f27"))
+	# le bac vitré : les pièces y tombent une à une (trois par rangée, les rangées se chevauchent)
+	var bac := Rect2(b.x - W * 0.38, fy + s * 0.12, W * 0.76, s * 0.26)
+	ci.draw_colored_polygon(BipView.rr(bac, s * 0.03), Color("#1f2633"))
+	ci.draw_colored_polygon(BipView.rr(Rect2(bac.position + Vector2(s * 0.02, s * 0.02), bac.size - Vector2(s * 0.04, s * 0.04)), s * 0.02), Color("#cfe8f6"))
+	if actif:
+		var pr := s * 0.052
+		var i := 0
+		for e in bo.rendu:
+			if T < float(e[1]):
+				break
+			var col := i % 3
+			var row := i / 3
+			var rest := Vector2(bac.get_center().x + float(col - 1) * s * 0.105 + float(row % 2) * s * 0.03, bac.end.y - s * 0.03 - pr - float(row) * s * 0.055)
+			var kf := clampf((T - float(e[1])) / 0.45, 0.0, 1.0)
+			var y0 := bac.position.y + s * 0.02 + pr * 0.4
+			var yy := lerpf(y0, rest.y, kf * kf)
+			if kf >= 1.0:
+				yy -= absf(sin(clampf((T - float(e[1]) - 0.45) / 0.18, 0.0, 1.0) * PI)) * s * 0.012  # petit rebond
+			_piece(ci, Vector2(rest.x, yy), pr, int(e[0]))
+			i += 1
+	ci.draw_line(bac.position + Vector2(s * 0.04, s * 0.05), bac.position + Vector2(s * 0.10, s * 0.03), Color(1, 1, 1, 0.8), maxf(1.0, s * 0.012))
+	BipView.loop(ci, BipView.rr(bac, s * 0.03), OUTL, w)
+	# l'autocollant vert « espèces acceptées » (de loin : un billet et une coche)
+	var st := Rect2(b.x - W * 0.40, bac.end.y + s * 0.05, W * 0.80, s * 0.13)
+	ci.draw_colored_polygon(BipView.rr(st, s * 0.02), Color("#2fa84f"))
+	var fst := int(st.size.y * 0.36)
+	if fst >= 6:
+		ci.draw_string(font, Vector2(st.position.x, st.position.y + st.size.y * 0.30 + fst * 0.36), "ESPÈCES", HORIZONTAL_ALIGNMENT_CENTER, st.size.x, fst, Color.WHITE)
+		ci.draw_string(font, Vector2(st.position.x, st.position.y + st.size.y * 0.72 + fst * 0.36), "ACCEPTÉES", HORIZONTAL_ALIGNMENT_CENTER, st.size.x, fst, Color.WHITE)
+	else:
+		var bi := Rect2(st.position + Vector2(st.size.x * 0.14, st.size.y * 0.22), Vector2(st.size.x * 0.40, st.size.y * 0.56))
+		_billet(ci, bi, 0)
+		var ck := Vector2(st.position.x + st.size.x * 0.74, st.get_center().y)
+		var cw := st.size.y * 0.30
+		ci.draw_polyline(PackedVector2Array([ck + Vector2(-cw, 0), ck + Vector2(-cw * 0.3, cw * 0.7), ck + Vector2(cw, -cw * 0.7)]), Color.WHITE, maxf(1.0, s * 0.018), true)
+
+
+## Par-dessus les clients : la bulle des pièces rendues (en grand, pour lire leur valeur), puis, une
+## fois tout rendu, une coche verte, ou les pièces qu'il aurait fallu rendre quand il y en a trop.
+func _draw_borne_fg(lay: Dictionary, rb: Dictionary, hovered: bool) -> void:
+	var bo: Dictionary = world.borne
+	var s: float = lay.cell
+	var b := _borne_base(lay)
+	var W := s * BORNE_W
+	var top := b.y - s * BORNE_H
+	if hovered:
+		_ci.draw_rect(Rect2(b.x - W / 2.0 - 3, top - 3, W + 6, s * BORNE_H + 6), Color(0.55, 0.8, 1.0, 0.8), false, 1.5)
+	if bo.is_empty() or bo.etat != "rendu":
+		return
+	var T := _borne_t()
+	var tomb := _borne_tombees(T)
+	if tomb.is_empty():
+		return
+	var fini: bool = int(bo.t_fin) >= 0 and int(bo.reste) == 0 and tomb.size() == bo.rendu.size()  # (toutes tombées)
+	var opt: Array = bo.get("opt", [])
+	var trop: bool = fini and tomb.size() > opt.size()
+	var font := _font(true)
+	var r := clampf(s * 0.12, 9.0, 24.0)
+	var gap := r * 0.35
+	var pad := r * 0.55
+	var n := tomb.size()
+	var row_w := float(n) * 2.0 * r + float(n - 1) * gap
+	if fini and not trop:
+		row_w += gap + 1.8 * r  # la coche
+	var r2 := r * 0.72
+	var fs2 := int(maxf(9.0, r * 0.95))
+	var lab := "il fallait :"
+	var lab_w := font.get_string_size(lab, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
+	var ghost_w := lab_w + gap + float(opt.size()) * 2.0 * r2 + float(maxi(0, opt.size() - 1)) * gap * 0.8
+	var bw := maxf(row_w, ghost_w if trop else 0.0) + 2.0 * pad
+	var bh := 2.0 * r + 2.0 * pad + ((2.0 * r2 + gap) if trop else 0.0)
+	var by := minf(top - s * 0.06, b.y - s * 1.21 - 24.0)  # (au-dessus de l'étiquette de Bip, juste à droite)
+	var br := Rect2(Vector2(b.x + W * 0.5 + 6.0, by - bh), Vector2(bw, bh))
+	var edge := Color("#d64541") if trop else OUTL
+	var tip := Vector2(b.x + W * 0.30, top + s * 0.02)
+	_ci.draw_colored_polygon(PackedVector2Array([Vector2(br.position.x + r * 0.4, br.end.y - 1), Vector2(br.position.x + r * 1.5, br.end.y - 1), tip]), Color.WHITE)
+	_ci.draw_polyline(PackedVector2Array([Vector2(br.position.x + r * 0.4, br.end.y), tip, Vector2(br.position.x + r * 1.5, br.end.y)]), edge, 1.4, true)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color.WHITE
+	sb.set_corner_radius_all(int(r * 0.8))
+	sb.border_color = edge
+	sb.set_border_width_all(2 if trop else 1)
+	sb.anti_aliasing = true
+	_ci.draw_style_box(sb, br)
+	_ci.draw_colored_polygon(PackedVector2Array([Vector2(br.position.x + r * 0.5, br.end.y - 2.5), Vector2(br.position.x + r * 1.4, br.end.y - 2.5), tip - Vector2(0, 1.5)]), Color.WHITE)
+	var y1 := br.position.y + pad + r
+	var x := br.position.x + pad + r
+	for v in tomb:
+		_piece(_ci, Vector2(x, y1), r, int(v))
+		x += 2.0 * r + gap
+	if fini and not trop:  # le compte est bon, avec le moins de pièces possible
+		var ck := Vector2(x - r + 0.9 * r, y1)
+		_ci.draw_circle(ck, r * 0.85, Color("#2fa84f"))
+		var cw := r * 0.42
+		_ci.draw_polyline(PackedVector2Array([ck + Vector2(-cw, 0), ck + Vector2(-cw * 0.3, cw * 0.7), ck + Vector2(cw, -cw * 0.75)]), Color.WHITE, maxf(1.5, r * 0.18), true)
+	if trop:  # ce qu'il aurait fallu rendre (le fantôme d'Otto)
+		var y2 := y1 + r + gap + r2
+		_ci.draw_string(font, Vector2(br.position.x + pad, y2 + fs2 * 0.36), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color("#8a8f99"))
+		var x2 := br.position.x + pad + lab_w + gap + r2
+		for v in opt:
+			_piece(_ci, Vector2(x2, y2), r2, int(v), 0.75)
+			x2 += 2.0 * r2 + gap * 0.8

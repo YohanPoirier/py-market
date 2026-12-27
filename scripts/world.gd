@@ -29,6 +29,7 @@ const API_ARITY := {
 	"lire_pile": 0, "echanger": 1,
 	"sorties": 0, "voisins": 1, "fleche": 2,
 	"capteurs": 0, "moteurs": 2, "arrivee": 0, "livrer": 0,
+	"a_rendre": 0, "rendre": 1,
 }
 
 const API_DOC := {
@@ -54,6 +55,8 @@ const API_DOC := {
 	"moteurs": "moteurs(gauche, droite) : règle la vitesse des deux moteurs, de -100 (marche arrière à fond) à 100 (en avant à fond) ; les moteurs tournent ensuite jusqu'au prochain réglage (un cycle : le robot réagit 5 fois par seconde)",
 	"arrivee": "arrivee() : True quand le robot est sur le carré vert de livraison, au bout de la ligne (instantané)",
 	"livrer": "livrer() : pose la caisse dans le rayon ; il faut être arrêté sur le carré vert",
+	"a_rendre": "a_rendre() : la somme qu'il reste à rendre au client qui a glissé son billet dans la borne (en ₽) ; 0 s'il n'y a personne, ou quand tout est rendu (instantané)",
+	"rendre": "rendre(piece) : la borne fait tomber une pièce dans le bac : 1, 4 ou 6 (en ₽) (1 tick). Une pièce de trop : Otto perd de l'argent ! Plus de pièces que nécessaire : le client râle.",
 	"sorties": "sorties() : la liste des sorties du magasin, sous forme de cases (ligne, colonne) (instantané)",
 	"voisins": "voisins(case) : la liste des cases (ligne, colonne) du sol voisines de case, au nord, à l'est, au sud et à l'ouest ; les rayons, les murs et les caisses n'y sont pas (instantané)",
 	"fleche": "fleche(case, vers) : allume sur la case (ligne, colonne) une flèche au sol qui pointe vers vers : une direction (nord, sud, est, ouest) ou la case voisine visée (instantané)",
@@ -120,6 +123,12 @@ const SUIV_DEMI := 0.07  # demi-largeur de la ligne (en cases)
 const SUIV_ECART := 0.11  # écart de chaque capteur à l'axe du robot
 const SUIV_AVANT := 0.20  # les capteurs sont à l'avant
 const SUIV_VOIE := 0.32  # écartement des roues
+# rendu de monnaie : la borne au sol, à gauche de la caisse de Bip (robot avec "borne": true). Les clients
+# qui paient avec un billet l'y glissent ; le programme de la borne leur rend la monnaie, pièce par pièce
+var borne: Dictionary = {}  # {case, devant, client (id, -1 : libre), etat ("", "attend", "rendu"), du, paye, reste, rendu: [[valeur, tick]], t_in, t_fin, opt}
+const PIECES := [1, 4, 6]  # les pièces d'Otto (en ₽) : avec elles, le glouton ne rend pas toujours le moins de pièces
+const BILLETS := [10, 20, 50]
+const BORNE_PRISE := 2  # le temps de ramasser sa monnaie (ticks)
 var fresh_t: Dictionary = {}  # cageot -> tick où le drone l'a remplacé (des produits tout frais ne pourrissent pas tout de suite)
 const FRAIS_MIN := 20
 var taken: Dictionary = {}  # étagères déjà vidées : case de l'étagère -> true
@@ -285,6 +294,7 @@ func _init(p_level: Dictionary, codes: Dictionary, p_seed: int) -> void:
 		rb["trieuse"] = spec.get("trieuse", false)
 		rb["centrale"] = spec.get("centrale", false)
 		rb["suiveur"] = spec.get("suiveur", false)
+		rb["borne"] = spec.get("borne", false)
 		rb["cycles"] = int(spec.get("cycles", 1))
 		rb["ech_t"] = -99  # dernier échange de la tour de tri (pour le dessin)
 		rb["ech_j"] = 0
@@ -770,6 +780,9 @@ func _init_store() -> void:
 		_init_evac()
 	if level.has("ligne"):
 		_init_suiveur()
+	for rb in robots:
+		if rb.borne:
+			_init_borne(rb)
 	var ch: Dictionary = tcfg.get("chutes", {})
 	if not ch.is_empty():
 		var crng := RandomNumberGenerator.new()  # tirage à part : ne change pas le reste du magasin
@@ -1048,6 +1061,37 @@ func _client_stage(cl: Dictionary) -> bool:
 			cl.route.reverse()
 			cl.path = _route(cl.route)
 			return true
+		"borne":  # devant la borne : il glisse son billet, attend sa monnaie, la ramasse et s'en va
+			if borne.etat == "attend":
+				var co: Dictionary = cl.co
+				borne.etat = "rendu"
+				borne.du = int(co.prix)
+				borne.paye = int(co.billet)
+				borne.reste = int(co.billet) - int(co.prix)
+				borne.rendu = []
+				borne.t_in = tick_n
+				borne.t_fin = -1
+				borne.opt = []
+				cl.phase = "borne"
+				cl.face = -1
+				if int(borne.reste) <= 0:
+					_monnaie_rendue()
+				_pause(cl, 1)
+				return false
+			if int(borne.t_fin) >= 0 and tick_n >= int(borne.t_fin) + BORNE_PRISE:  # il ramasse sa monnaie
+				borne.client = -1
+				borne.etat = ""
+				cl.phase = "marche"
+				cl.stage = "sortie"
+				cl.path = _client_path(here, cl.door) + _client_path(cl.door, cl.s_out)
+				return true
+			var waited := tick_n - int(borne.t_in)
+			var pat := int(level.get("caisse", {}).get("patience", 30))
+			if int(borne.t_fin) < 0 and waited > 0 and waited % pat == 0:  # la monnaie n'arrive pas : il s'impatiente
+				mecontentement += 1
+				cl.fache_until = tick_n + 8
+			_pause(cl, 1)
+			return false
 		"caisse":  # il a payé : la caisse se libère, il ressort
 			lanes[int(cl.lane)].occupant = -1
 			cl.stage = "sortie"
@@ -1111,6 +1155,78 @@ func checkout_price_at(co: Dictionary) -> float:
 	if not co.has("ta"):
 		return 1.0e9
 	return maxf(checkout_scan_end(int(co.n)), float(co.ta) - float(co.t0) + CO_TURN)
+
+
+## La borne de monnaie : sa case ne se traverse pas, on se place devant (la case du dessous).
+func _init_borne(rb: Dictionary) -> void:
+	var c := Vector2i(rb.pos, rb.ry)
+	cells[c] = "machine"
+	borne = {"case": c, "devant": c + Vector2i(0, 1), "client": -1, "etat": "", "du": 0, "paye": 0, "reste": 0,
+		"rendu": [], "t_in": -99, "t_fin": -1, "opt": []}
+
+
+## Les pièces que rend la borne (en ₽), de la plus petite à la plus grande.
+func _pieces() -> Array:
+	var ps: Array = []
+	for v in level.get("caisse", {}).get("pieces", PIECES):
+		ps.append(int(v))
+	ps.sort()
+	return ps
+
+
+## Le moins de pièces possible pour rendre m ₽ (programmation dynamique), de la plus grande à la plus
+## petite ; vide si c'est impossible.
+func pieces_optimales(m: int) -> Array:
+	var ps := _pieces()
+	var best: Array = [[]]
+	for a in range(1, m + 1):
+		var b = null
+		for p in ps:
+			if p <= a and best[a - p] != null and (b == null or best[a - p].size() + 1 < b.size()):
+				b = best[a - p] + [p]
+		best.append(b)
+	if m < 0 or best[m] == null:
+		return []
+	var out: Array = best[m].duplicate()
+	out.sort()
+	out.reverse()
+	return out
+
+
+## Toute la monnaie est rendue : la dernière pièce tombe, puis le client la ramasse. Plus de pièces que
+## nécessaire : il râle (les poches pleines de petite monnaie).
+func _monnaie_rendue() -> void:
+	borne.t_fin = tick_n + 1
+	var m := int(borne.paye) - int(borne.du)
+	borne.opt = pieces_optimales(m)
+	var donne: Array = []
+	for e in borne.rendu:
+		donne.append(int(e[0]))
+	if donne.size() > borne.opt.size():
+		mecontentement += 1
+		for cl in clients:
+			if int(cl.id) == int(borne.client) and cl.state == "actif":
+				cl.fache_until = tick_n + 10
+		events_info.append("Pour rendre %d ₽, la borne a donné %d pièces (%s) ; il n'en fallait que %d (%s). Le client râle : il a les poches pleines de petite monnaie !" % [
+			m, donne.size(), " + ".join(donne.map(func(v): return str(v))), borne.opt.size(), " + ".join(borne.opt.map(func(v): return str(v)))])
+
+
+## Comment paie ce client : 0 pour la carte, sinon la valeur du billet qu'il donne (le plus petit qui
+## dépasse la somme, parfois le suivant). Tiré à part : ne change pas le reste de la journée.
+func _billet_pour(cl: Dictionary, prix: int) -> int:
+	var part := float(level.get("clients", {}).get("especes", 0.3))
+	var br := RandomNumberGenerator.new()
+	br.seed = hash("%s:billet:%d:%d" % [String(level.get("id", "")), int(cl.id), int(rng.seed % 1000003)])
+	if br.randf() >= part:
+		return 0
+	var ok: Array = []
+	for v in level.get("caisse", {}).get("billets", BILLETS):
+		if int(v) > prix:
+			ok.append(int(v))
+	if ok.is_empty():
+		return 0
+	ok.sort()
+	return ok[1] if ok.size() > 1 and br.randf() < 0.3 else ok[0]
 
 
 ## Robot caissier qui tient la caisse de la case c (vide s'il n'y en a pas).
@@ -1289,6 +1405,8 @@ func _client_next(cl: Dictionary) -> void:
 		cl["co"] = {"k": cl.lane_k, "s": Vector2i(cl.x, cl.ry), "t0": float(tick_n), "n": n, "prix": n * 3 + (int(cl.look) % 5) + 0.01 * float((int(cl.look) * 37) % 100)}
 		if not _robot_cashier(cl.lane_k).is_empty():
 			cl.co["robot"] = true
+		else:  # caisse tenue par un caissier : carte ou billet, il s'en occupe (rien ne change pour la suite)
+			cl.co["billet"] = _billet_pour(cl, maxi(1, roundi(float(cl.co.prix))))
 		if level.has("caisse"):
 			_fill_basket(cl.co)
 		cl.face = -1
@@ -1297,7 +1415,7 @@ func _client_next(cl: Dictionary) -> void:
 	if cl.co_state == "attente_robot":  # face au robot caissier : il attend qu'on lui demande la somme
 		var co2: Dictionary = cl.co
 		if co2.has("dit"):
-			cl.co_state = "paie"
+			cl.co_state = "billet" if int(co2.get("billet", 0)) > 0 else "paie"  # (billet : il ira ensuite à la borne)
 			_pause(cl, maxi(1, int(ceil(float(co2.dit) + CO_PRICE + CO_PAY + CO_TAKE - float(tick_n)))))
 			return
 		var waited := tick_n - int(float(co2.t0) + checkout_scan_end(int(co2.n), co2.get("robot", false)))
@@ -1307,6 +1425,17 @@ func _client_next(cl: Dictionary) -> void:
 			cl.fache_until = tick_n + 8
 		_pause(cl, 1)
 		return
+	if cl.co_state == "billet":  # il a payé avec un billet : il va le glisser dans la borne, dès qu'elle est libre
+		if int(borne.client) >= 0:
+			_pause(cl, 1)
+			return
+		lanes[int(cl.lane)].occupant = -1  # la caisse se libère : Bip peut passer au client suivant
+		borne.client = int(cl.id)
+		borne.etat = "attend"
+		cl.co_state = "borne"
+		cl.stage = "borne"
+		cl.phase = "marche"
+		cl.path = _client_path(Vector2i(cl.x, cl.ry), borne.devant)
 	if cl.step == cl.pay_at and cl.co_state == "vide" and cl.co.get("robot", false):
 		cl.co_state = "attente_robot"
 		cl.phase = "paie"
@@ -1499,6 +1628,7 @@ func call_api(name: String, args: Array, rb: Dictionary):
 			var du := _du(co)
 			co["dit"] = float(tick_n)
 			co["prix"] = int(args[0])
+			co["billet"] = _billet_pour(cle, int(args[0])) if not borne.is_empty() else 0  # (sans borne : carte uniquement)
 			rb.dit_t = tick_n
 			for nm in co.articles:
 				if DECOS.has(nm):
@@ -1512,6 +1642,32 @@ func call_api(name: String, args: Array, rb: Dictionary):
 				mecontentement += 2  # trop cher : il paie, mais il se sent volé (et il le dit autour de lui)
 				cle.fache_until = tick_n + 10
 				events_info.append("Le client a payé %d ₽ au lieu de %d ₽." % [int(args[0]), du])
+			return {"value": null, "cost": 1}
+		"a_rendre":
+			if borne.is_empty() or borne.etat != "rendu":
+				return {"value": 0, "cost": 0}
+			return {"value": maxi(0, int(borne.reste)), "cost": 0}
+		"rendre":
+			if typeof(args[0]) == TYPE_FLOAT and float(args[0]) == floorf(float(args[0])):
+				args[0] = int(args[0])
+			var ps := _pieces()
+			var noms := str(ps[0]) if ps.size() == 1 else ", ".join(ps.slice(0, -1).map(func(v): return str(v))) + " et " + str(ps[-1])
+			if typeof(args[0]) != TYPE_INT:
+				return PyOps.err("TypeError : rendre(piece) attend la valeur d'une pièce (%s), pas %s." % [noms, PyOps.py_str(args[0])])
+			var v := int(args[0])
+			if not ps.has(v):
+				return PyOps.err("ValueError : il n'y a pas de pièce de %d ₽ ; les pièces valent %s ₽." % [v, noms])
+			if borne.is_empty() or borne.etat != "rendu" or int(borne.reste) <= 0:
+				return PyOps.err("rendre(%d) : personne n'attend sa monnaie. Vérifie d'abord avec a_rendre()." % v)
+			borne.rendu.append([v, tick_n])
+			if v > int(borne.reste):
+				status = "defaite"
+				message = "Il restait %d ₽ à rendre et la borne a donné une pièce de %d ₽ : Otto perd de l'argent !" % [int(borne.reste), v]
+				borne.reste = int(borne.reste) - v
+				return {"value": null, "cost": 1}
+			borne.reste = int(borne.reste) - v
+			if int(borne.reste) == 0:
+				_monnaie_rendue()
 			return {"value": null, "cost": 1}
 		"lire_pile":
 			return {"value": PyOps.PyList.new(tri_pile.duplicate()), "cost": 0}

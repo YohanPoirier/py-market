@@ -1,0 +1,126 @@
+{
+ "theme": "magasin",
+ "reflexion": 200,
+ "panne_defaite": true,
+ "plan": [
+  "################",
+  "#GGGGGGGGGGGGGG#",
+  "#,,,,,,,,,,,,,,#",
+  "#,,RRRRRRRRRR,,#",
+  "#,,..........,,#",
+  "#,,RRRRRRRRRR,,#",
+  "#,,,,,,,,,,,,,,#",
+  "#,,KKKKKKKK,,,,#",
+  "#,,,,,,,,,,,,,,#",
+  "#,,,,,,,,,,,,,,#",
+  "#,,,,,,,,,,,,,,#",
+  "#O##############"
+ ],
+ "clients": {
+  "nombre": 14,
+  "apparition": [
+   4,
+   12
+  ],
+  "ecart": 20,
+  "periode": 3,
+  "renverse": 0.0,
+  "pause": 0.15,
+  "sens_unique": true,
+  "especes": 0.9
+ },
+ "duree": 330,
+ "objectif": "tenir",
+ "mecontentement_max": 2,
+ "heures": [
+  8.0,
+  20.0
+ ],
+ "id": "monnaie",
+ "titre": "La monnaie, s'il vous plaît",
+ "enonce": "Otto accepte enfin les espèces à la caisse de Bip. Il a installé une borne à gauche de la caisse : Sou. Quand un client paie avec un billet, il le glisse dans la borne, et c'est Sou qui lui rend la monnaie.\n\na_rendre() donne la somme qu'il reste à rendre au client (0 s'il n'y a personne). rendre(piece) fait tomber une pièce dans le bac. Les pièces d'Otto valent 1, 4 et 6 ₽.\n\nLes clients n'aiment pas repartir les poches pleines : si tu rends plus de pièces que nécessaire, le client râle. Pour 8 ₽, il faut rendre 4 + 4, pas 6 + 1 + 1 ! Si tu rends trop, Otto perd de l'argent. Et ne fais pas attendre les clients.",
+ "caisse": {
+  "mode": "prix",
+  "patience": 30,
+  "pieces": [
+   1,
+   4,
+   6
+  ],
+  "billets": [
+   10,
+   20,
+   50
+  ]
+ },
+ "robots": [
+  {
+   "id": "robo",
+   "nom": "Robo",
+   "depart": [
+    3,
+    4
+   ],
+   "orientation": "est",
+   "fige": "tuto_8"
+  },
+  {
+   "id": "bip",
+   "nom": "Bip",
+   "depart": [
+    3,
+    7
+   ],
+   "orientation": "est",
+   "caissier": true,
+   "api": [
+    "scan_termine",
+    "liste_prix",
+    "encaisser",
+    "attendre"
+   ],
+   "fige": "caisse_somme"
+  },
+  {
+   "id": "sou",
+   "nom": "Sou",
+   "depart": [
+    2,
+    7
+   ],
+   "borne": true,
+   "api": [
+    "a_rendre",
+    "rendre",
+    "attendre"
+   ],
+   "code_initial": ""
+  }
+ ],
+ "api": [
+  "deplacer",
+  "nettoyer",
+  "sol",
+  "regarder"
+ ],
+ "syntaxe": [
+  "boucle_while",
+  "conditions",
+  "boucle_for",
+  "variables",
+  "arithmetique",
+  "fonctions",
+  "listes"
+ ],
+ "builtins": [
+  "range",
+  "len",
+  "print"
+ ],
+ "code_initial": "",
+ "solutions": {
+  "robo": "while True:\n    while regarder(nord) == \"mur\":\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(est)\n    deplacer(ouest)\n    while regarder(nord) == \"mur\":\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(ouest)\n    deplacer(est)\n",
+  "bip": "while True:\n    if scan_termine():\n        total = 0\n        for p in liste_prix():\n            total += p\n        encaisser(total)\n    else:\n        attendre(1)\n",
+  "sou": "pieces = [1, 4, 6]\n# meilleur[m] : la liste la plus courte de pièces qui font m\nmeilleur = [[]]\nfor m in range(1, 50):\n    best = []\n    for p in pieces:\n        if p <= m:\n            essai = meilleur[m - p] + [p]\n            if len(best) == 0 or len(essai) < len(best):\n                best = essai\n    meilleur.append(best)\nwhile True:\n    m = a_rendre()\n    if m > 0:\n        for p in meilleur[m]:\n            rendre(p)\n    else:\n        attendre(1)\n"
+ }
+}

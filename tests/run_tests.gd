@@ -31,6 +31,7 @@ func _init() -> void:
 	test_mur()
 	test_plan()
 	test_debug_couloirs()
+	test_monnaie()
 	print("")
 	print("=== %d tests réussis, %d échecs ===" % [passed, fails])
 	quit(1 if fails > 0 else 0)
@@ -636,3 +637,41 @@ func test_noms_inconnus() -> void:
 	var w2 := World.new(lv2, early, 1)
 	w2.tick()
 	ok(w2.robots[0].hs and String(w2.events[0].msg).contains("pas disponible"), "noms/fonction pas encore disponible : erreur à l'exécution", str(w2.events))
+
+
+func test_monnaie() -> void:
+	var lv := load_level("monnaie")
+	var w0 := World.new(lv, compile_all(lv, lv.solutions), 1)
+	ok(w0.pieces_optimales(8) == [4, 4] and w0.pieces_optimales(20) == [6, 6, 4, 4] and w0.pieces_optimales(9) == [4, 4, 1] and w0.pieces_optimales(0) == [],
+		"monnaie/le moins de pièces possible", str([w0.pieces_optimales(8), w0.pieces_optimales(20)]))
+	# versions fausses : le glouton (6 d'abord), une pièce de 1 à la fois, la récursion sans mémoire (trop lente)
+	var fausses := {
+		"glouton": "while True:\n    m = a_rendre()\n    if m > 0:\n        for p in [6, 4, 1]:\n            while a_rendre() >= p:\n                rendre(p)\n    else:\n        attendre(1)\n",
+		"une_a_une": "while True:\n    if a_rendre() > 0:\n        rendre(1)\n    else:\n        attendre(1)\n",
+		"recursion_naive": "def meilleur(m):\n    if m == 0:\n        return []\n    best = []\n    for p in [1, 4, 6]:\n        if p <= m:\n            e = meilleur(m - p) + [p]\n            if len(best) == 0 or len(e) < len(best):\n                best = e\n    return best\nwhile True:\n    m = a_rendre()\n    if m > 0:\n        for p in meilleur(m):\n            rendre(p)\n    else:\n        attendre(1)\n",
+	}
+	for nm in fausses:
+		var src: Dictionary = lv.solutions.duplicate()
+		src["sou"] = fausses[nm]
+		var c := compile_all(lv, src)
+		var wins := 0
+		for sd in range(1, 21):
+			if play(lv, c, sd).status == "victoire":
+				wins += 1
+		ok(wins <= 2, "monnaie/%s : perd" % nm, "(%d/20 victoires)" % wins)
+	# une pièce de trop : Otto perd de l'argent
+	var src2: Dictionary = lv.solutions.duplicate()
+	src2["sou"] = "while True:\n    if a_rendre() > 0:\n        rendre(6)\n    else:\n        attendre(1)\n"
+	var w2 := play(lv, compile_all(lv, src2), 1)
+	ok(w2.status == "defaite" and w2.message.contains("Otto perd de l'argent"), "monnaie/pièce de trop : perdu", w2.message)
+	# erreurs : une pièce qui n'existe pas, personne à qui rendre
+	for cas in [["rendre(5)\n", "pas de pièce de 5"], ["rendre(1)\n", "personne n'attend"]]:
+		var src3: Dictionary = lv.solutions.duplicate()
+		src3["sou"] = "while a_rendre() == 0:\n    attendre(1)\n" + cas[0] if cas[1].begins_with("pas") else cas[0]
+		var w3 := World.new(lv, compile_all(lv, src3), 1)
+		var sou: Dictionary = w3.robots[2]
+		var g := 0
+		while w3.status == "en_cours" and sou.vm.error.is_empty() and g < 1000:
+			w3.tick()
+			g += 1
+		ok(String(sou.vm.error.get("msg", "")).contains(cas[1]), "monnaie/erreur %s" % cas[1], str(sou.vm.error))
