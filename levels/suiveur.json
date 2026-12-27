@@ -2,7 +2,7 @@
  "theme": "magasin",
  "reflexion": 200,
  "panne_defaite": true,
- "duree": 60,
+ "duree": 45,
  "objectif": "livraison",
  "heures": [
   7.5,
@@ -10,10 +10,10 @@
  ],
  "id": "suiveur",
  "titre": "Le suiveur de ligne",
- "enonce": "Il est 7 h 30, le magasin ouvre à 8 h et un rayon est vide. Otto a acheté Zip, un petit robot de livraison très rapide : il suit une ligne peinte au sol, de la réserve jusqu'au rayon, la caisse sur le dos.\n\nZip a deux moteurs, un par roue. moteurs(gauche, droite) règle leur vitesse, de -100 à 100 (en dessous de 0, la roue recule). Avec les mêmes vitesses, Zip va tout droit ; si la roue droite tourne plus vite que la gauche, il tourne à gauche, et inversement.\n\nÀ l'avant, deux capteurs encadrent la ligne. capteurs() renvoie (gauche, droite) : True pour un capteur au-dessus de la ligne. Quand Zip est bien centré, aucun des deux ne la voit.\n\nZip réagit cinq fois par seconde : chaque appel à moteurs() dure un cinquième de seconde, et les roues gardent leur vitesse jusqu'au réglage suivant. Au bout de la ligne, il y a un carré vert : arrivee() renvoie True quand Zip est dessus. Arrête-le, puis pose la caisse dans le rayon avec livrer(), avant 8 h.\n\nLe trajet change d'un jour à l'autre.",
+ "enonce": "Il est 7 h 30, le magasin ouvre à 8 h et un rayon est vide. Otto a acheté Zip, un petit robot de livraison très rapide : il suit une ligne peinte au sol, de la réserve jusqu'au rayon, la caisse sur le dos.\n\nZip a deux moteurs, un par roue. moteurs(gauche, droite) règle leur vitesse, de -100 à 100 (en dessous de 0, la roue recule). Avec les mêmes vitesses, Zip va tout droit ; si la roue droite tourne plus vite que la gauche, il tourne à gauche, et inversement.\n\nÀ l'avant, Zip a trois capteurs : un au centre et un de chaque côté. capteurs() renvoie (gauche, centre, droite) : True pour un capteur au-dessus de la ligne. Quand Zip est bien centré, seul celui du centre la voit ; s'il se décale, celui de gauche ou de droite la voit à son tour.\n\nZip réagit cinq fois par seconde : chaque appel à moteurs() dure un cinquième de seconde, et les roues gardent leur vitesse jusqu'au réglage suivant. Au bout de la ligne, il y a un carré vert : arrivee() renvoie True quand Zip est dessus. Arrête-le, puis pose la caisse dans le rayon avec livrer(), avant 8 h.\n\nLe trajet change d'un jour à l'autre.",
  "ligne": {
-  "limite": 60,
-  "vitesse": 0.8,
+  "limite": 45,
+  "vitesse": 1.0,
   "routes": [
    {
     "chemin": [
@@ -95,7 +95,8 @@
      1
     ]
    }
-  ]
+  ],
+  "centre": true
  },
  "plan": [
   "##################",
@@ -149,6 +150,6 @@
  ],
  "code_initial": "",
  "solutions": {
-  "zip": "while not arrivee():\n    g, d = capteurs()\n    if g:\n        moteurs(10, 100)\n    elif d:\n        moteurs(100, 10)\n    else:\n        moteurs(100, 100)\nmoteurs(0, 0)\nlivrer()\n"
+  "zip": "while not arrivee():\n    g, c, d = capteurs()\n    if g:\n        moteurs(10, 100)\n    elif d:\n        moteurs(100, 10)\n    else:\n        moteurs(100, 100)\nmoteurs(0, 0)\nlivrer()\n"
  }
 }

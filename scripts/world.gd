@@ -50,7 +50,7 @@ const API_DOC := {
 	"remplacer": "remplacer() : le drone remplace les fruits ou les légumes du cageot sous lui par des frais : sa pince remonte ceux du cageot, puis redescend avec les nouveaux (3 ticks). Sur un cageot frais : du temps perdu.",
 	"lire_pile": "lire_pile() : la liste des numéros des caisses de la pile, de bas en haut, par exemple [4, 1, 6, 2, 5, 3] (instantané)",
 	"echanger": "echanger(j) : la tour échange la caisse n° j de la pile (en partant de 0, en bas) et celle juste au-dessus, j + 1 (3 ticks). La pile, elle, ne se met pas à jour toute seule dans ta liste !",
-	"capteurs": "capteurs() : ce que voient les deux capteurs, placés à l'avant de part et d'autre de la ligne : (gauche, droite), deux booléens, True quand le capteur est au-dessus de la ligne (instantané)",
+	"capteurs": "capteurs() : ce que voient les trois capteurs de l'avant : (gauche, centre, droite), trois booléens, True quand le capteur est au-dessus de la ligne ; quand le robot est bien centré, seul celui du centre la voit (instantané)",
 	"moteurs": "moteurs(gauche, droite) : règle la vitesse des deux moteurs, de -100 (marche arrière à fond) à 100 (en avant à fond) ; les moteurs tournent ensuite jusqu'au prochain réglage (un cycle : le robot réagit 5 fois par seconde)",
 	"arrivee": "arrivee() : True quand le robot est sur le carré vert de livraison, au bout de la ligne (instantané)",
 	"livrer": "livrer() : pose la caisse dans le rayon ; il faut être arrêté sur le carré vert",
@@ -498,12 +498,16 @@ func _suiv_dist(q: Vector2) -> float:
 
 
 ## Les écarts des capteurs à l'axe du robot, de gauche à droite (en cases ; négatif = à gauche). Par défaut,
-## un capteur de chaque côté ; avec "ecarts": [0.08, 0.2], deux de chaque côté (intérieur et extérieur).
+## un capteur de chaque côté ; avec "ecarts": [0.08, 0.2], deux de chaque côté (intérieur et extérieur) ;
+## avec "centre": true, un capteur de plus au milieu.
 func suiv_ecarts() -> Array:
-	var e: Array = level.get("ligne", {}).get("ecarts", [SUIV_ECART])
+	var cfg: Dictionary = level.get("ligne", {})
+	var e: Array = cfg.get("ecarts", [SUIV_ECART])
 	var out: Array = []
 	for k in range(e.size() - 1, -1, -1):
 		out.append(-float(e[k]))
+	if cfg.get("centre", false):  # un capteur au milieu, juste au-dessus de la ligne quand le robot est centré
+		out.append(0.0)
 	for k in e.size():
 		out.append(float(e[k]))
 	return out
