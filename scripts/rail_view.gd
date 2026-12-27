@@ -372,6 +372,9 @@ func _smooth_t() -> float:
 
 
 func _robot_center(lay: Dictionary, rb: Dictionary) -> Vector2:
+	if rb.get("suiveur", false) and rb.has("poses"):
+		var pz := _zip_pose(rb)
+		return Vector2(lay.x0 + (lay.ox + pz.x) * lay.cell, lay.y0 + (lay.oy + pz.y) * lay.cell)
 	var col: float = lay.ox + _smooth(rb.prev, rb.pos)
 	var row: float = lay.oy + _smooth(rb.pry, rb.ry)
 	return Vector2(lay.x0 + (col + 0.5) * lay.cell, lay.y0 + (row + 0.5) * lay.cell)
@@ -546,6 +549,8 @@ func _draw_main() -> void:
 			curios = load("res://scripts/curiosites.gd").new(self)
 		curios.update()
 		_draw_store(lay)
+		if world.suiv:
+			_draw_ligne(lay)
 		curios.draw(lay, "magasin")
 		var cls: Array = world.clients.filter(func(cl): return cl.state == "actif" or (cl.state == "attente" and cl.get("file", false)))
 		cls.sort_custom(func(a, b): return _thief_visual(a).y < _thief_visual(b).y)
@@ -610,6 +615,8 @@ func _draw_robots_fg() -> void:
 			_draw_trieuse(lay, world.robots[i], i == hover)
 		elif world.store and world.robots[i].get("centrale", false):
 			_draw_centrale(lay, world.robots[i], i == hover)
+		elif world.store and world.robots[i].get("suiveur", false):
+			_draw_zip(lay, world.robots[i], i == hover)
 		elif world.store:
 			_draw_cleaner(lay, world.robots[i], i == hover)
 		else:
@@ -5324,3 +5331,113 @@ func _draw_gyrophare(lay: Dictionary) -> void:
 			_ci.draw_polygon(pts, cols)
 		flash = maxf(flash, pow(maxf(0.0, cos(ang - PI * 0.75)), 8.0))
 	_ci.draw_rect(area, Color(1.0, 0.1, 0.05, 0.08 * flash * on))
+
+
+
+# ---------- le suiveur de ligne (Zip) ----------
+
+## La pose affichée de Zip (x, y en cases, z = cap), interpolée entre les poses des cycles du tick.
+func _zip_pose(rb: Dictionary) -> Vector3:
+	var ps: Array = rb.poses
+	if ps.size() <= 1 or world.tick_n == 0:
+		var p0: Array = ps[ps.size() - 1]
+		return Vector3(p0[0], p0[1], p0[2])
+	var f := clampf(alpha, 0.0, 1.0) * float(ps.size() - 1)
+	var i := mini(int(f), ps.size() - 2)
+	var t := f - float(i)
+	var a: Array = ps[i]
+	var b: Array = ps[i + 1]
+	return Vector3(lerpf(a[0], b[0], t), lerpf(a[1], b[1], t), lerp_angle(a[2], b[2], t))
+
+
+## La ligne peinte au sol, la case de départ (la réserve) et le carré vert de livraison.
+func _draw_ligne(lay: Dictionary) -> void:
+	var cell: float = lay.cell
+	var to_px := func(q: Vector2) -> Vector2: return Vector2(lay.x0 + (lay.ox + q.x) * cell, lay.y0 + (lay.oy + q.y) * cell)
+	var pts := PackedVector2Array()
+	for q in world.suiv_pts:
+		pts.append(to_px.call(q))
+	# départ : un rectangle pointillé gris, « RÉSERVE »
+	var p0: Vector2 = to_px.call(world.suiv_pts[0])
+	var dep := Rect2(p0 - Vector2(cell, cell) * 0.42, Vector2(cell, cell) * 0.84)
+	draw_rect(dep, Color(0.35, 0.38, 0.45, 0.10))
+	for k in 4:
+		var a: Vector2 = [dep.position, Vector2(dep.end.x, dep.position.y), dep.end, Vector2(dep.position.x, dep.end.y)][k]
+		var b: Vector2 = [Vector2(dep.end.x, dep.position.y), dep.end, Vector2(dep.position.x, dep.end.y), dep.position][k]
+		draw_dashed_line(a, b, Color("#7b8392"), maxf(1.0, cell * 0.03), cell * 0.10)
+	# la ligne : ruban noir mat, avec un liseré plus clair
+	var w: float = cell * world.SUIV_DEMI * 2.0
+	draw_polyline(pts, Color(0.10, 0.11, 0.14, 0.25), w + maxf(2.0, cell * 0.04), true)
+	draw_polyline(pts, Color("#1c1e24"), w, true)
+	# l'arrivée : carré vert, avec la flèche vers le rayon
+	var pf: Vector2 = to_px.call(world.suiv_fin)
+	var fin := Rect2(pf - Vector2(cell, cell) * 0.40, Vector2(cell, cell) * 0.80)
+	var ok: bool = world.suiv_livre_t >= 0
+	draw_rect(fin, Color(0.18, 0.75, 0.38, 0.55 if not ok else 0.75))
+	draw_rect(fin, Color.WHITE, false, maxf(1.5, cell * 0.04))
+	var rc := _cell_rect(lay, lay.ox + world.suiv_rayon.x, lay.oy + world.suiv_rayon.y)
+	var dv := (rc.get_center() - pf).normalized()
+	var tip := pf + dv * cell * 0.30
+	draw_line(pf - dv * cell * 0.10, tip - dv * cell * 0.06, Color.WHITE, maxf(1.5, cell * 0.06))
+	var nr := dv.orthogonal()
+	draw_colored_polygon(PackedVector2Array([tip, tip - dv * cell * 0.14 + nr * cell * 0.10, tip - dv * cell * 0.14 - nr * cell * 0.10]), Color.WHITE)
+	if ok:  # la caisse posée au bord du rayon
+		var cr := Rect2(rc.get_center() + (pf - rc.get_center()) * 0.55 - Vector2(cell, cell) * 0.17, Vector2(cell, cell) * 0.34)
+		_zip_caisse(cr, cell)
+
+
+## La caisse de fraises que porte Zip (ou qu'il a posée).
+func _zip_caisse(r: Rect2, cell: float) -> void:
+	var ci: CanvasItem = _ci if _ci != null else self
+	_box(r, Color("#c79352"), cell * 0.03, true, maxf(1.0, cell * 0.02))
+	ci.draw_rect(Rect2(r.position + r.size * Vector2(0.12, 0.12), r.size * Vector2(0.76, 0.76)), Color("#8a5a2b"))
+	for k in 5:
+		var q := r.position + r.size * Vector2(0.28 + 0.22 * float(k % 3), 0.32 + 0.34 * float(k / 3))
+		ci.draw_circle(q, r.size.x * 0.12, Color("#e8363f"))
+		ci.draw_circle(q + Vector2(0, -r.size.x * 0.09), r.size.x * 0.05, Color("#3fae4a"))
+
+
+## Zip, vu de dessus : un petit chariot bleu à deux roues, la caisse sur le dos, deux capteurs à l'avant
+## (rouges quand ils voient la ligne).
+func _draw_zip(lay: Dictionary, rb: Dictionary, hovered: bool) -> void:
+	var cell: float = lay.cell
+	var pz := _zip_pose(rb)
+	var c := Vector2(lay.x0 + (lay.ox + pz.x) * cell, lay.y0 + (lay.oy + pz.y) * cell)
+	var u := cell
+	_ci.draw_set_transform(c + Vector2(0, u * 0.03), pz.z, Vector2.ONE)
+	_ci.draw_circle(Vector2.ZERO, u * 0.25, Color(0, 0, 0, 0.18))
+	_ci.draw_set_transform(c, pz.z, Vector2.ONE)
+	# (repère local : x vers l'avant, y vers la droite du robot)
+	var lw := maxf(1.0, u * 0.02)
+	for sd in [-1.0, 1.0]:  # les roues
+		_ci.draw_rect(Rect2(Vector2(-u * 0.11, sd * u * 0.16 - u * 0.045), Vector2(u * 0.20, u * 0.09)), Color("#1b1d22"))
+	var body := Rect2(Vector2(-u * 0.21, -u * 0.15), Vector2(u * 0.40, u * 0.30))
+	var bc := Color("#2f6fc0") if not rb.hs else Color("#6b7380")
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bc
+	sb.set_corner_radius_all(int(u * 0.07))
+	sb.border_color = OUTL
+	sb.set_border_width_all(int(maxf(1.0, lw)))
+	_ci.draw_style_box(sb, body)
+	# l'avant arrondi, avec les capteurs
+	_ci.draw_rect(Rect2(Vector2(u * 0.16, -u * 0.13), Vector2(u * 0.06, u * 0.26)), Color("#24548f"))
+	for k in 2:
+		var sy: float = (-1.0 if k == 0 else 1.0) * world.SUIV_ECART * u
+		var sp: Vector2 = Vector2(world.SUIV_AVANT * u, sy)
+		var on: bool = rb.vu[k]
+		if on:
+			_ci.draw_circle(sp, u * 0.075, Color(1.0, 0.2, 0.15, 0.35))
+		_ci.draw_circle(sp, u * 0.035, OUTL)
+		_ci.draw_circle(sp, u * 0.026, Color("#ff3b30") if on else Color("#5a1d1d"))
+	# la caisse sur le dos (sauf une fois livrée)
+	if world.suiv_livre_t < 0:
+		_zip_caisse(Rect2(Vector2(-u * 0.17, -u * 0.12), Vector2(u * 0.26, u * 0.24)), u)
+	_ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if rb.get("crash", false):  # le choc
+		var hz := Vector2(cos(pz.z), sin(pz.z))
+		var cc := c + hz * u * 0.30
+		for k in 8:
+			var an := TAU * float(k) / 8.0
+			_ci.draw_line(cc + Vector2(cos(an), sin(an)) * u * 0.06, cc + Vector2(cos(an), sin(an)) * u * 0.16, Color("#ffcf33"), maxf(1.5, u * 0.03))
+	if hovered:
+		_ci.draw_arc(c, u * 0.32, 0.0, TAU, 32, Color(1, 1, 1, 0.6), 2.0)

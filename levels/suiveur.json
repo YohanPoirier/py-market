@@ -1,0 +1,154 @@
+{
+ "theme": "magasin",
+ "reflexion": 200,
+ "panne_defaite": true,
+ "duree": 60,
+ "objectif": "livraison",
+ "heures": [
+  7.5,
+  8.0
+ ],
+ "id": "suiveur",
+ "titre": "Le suiveur de ligne",
+ "enonce": "Il est 7 h 30, le magasin ouvre à 8 h et un rayon est vide. Otto a acheté Zip, un petit robot de livraison très rapide : il suit une ligne peinte au sol, de la réserve jusqu'au rayon, la caisse sur le dos.\n\nZip a deux moteurs, un par roue. moteurs(gauche, droite) règle leur vitesse, de -100 à 100 (en dessous de 0, la roue recule). Avec les mêmes vitesses, Zip va tout droit ; si la roue droite tourne plus vite que la gauche, il tourne à gauche, et inversement.\n\nÀ l'avant, deux capteurs encadrent la ligne. capteurs() renvoie (gauche, droite) : True pour un capteur au-dessus de la ligne. Quand Zip est bien centré, aucun des deux ne la voit.\n\nZip réagit cinq fois par seconde : chaque appel à moteurs() dure un cinquième de seconde, et les roues gardent leur vitesse jusqu'au réglage suivant. Au bout de la ligne, il y a un carré vert : arrivee() renvoie True quand Zip est dessus. Arrête-le, puis pose la caisse dans le rayon avec livrer(), avant 8 h.\n\nLe trajet change d'un jour à l'autre.",
+ "ligne": {
+  "limite": 60,
+  "vitesse": 0.8,
+  "routes": [
+   {
+    "chemin": [
+     [
+      16,
+      10
+     ],
+     [
+      16,
+      4
+     ],
+     [
+      7,
+      4
+     ]
+    ],
+    "rayon": [
+     7,
+     3
+    ]
+   },
+   {
+    "chemin": [
+     [
+      16,
+      10
+     ],
+     [
+      16,
+      8
+     ],
+     [
+      2,
+      8
+     ],
+     [
+      2,
+      6
+     ],
+     [
+      9,
+      6
+     ]
+    ],
+    "rayon": [
+     9,
+     5
+    ]
+   },
+   {
+    "chemin": [
+     [
+      16,
+      10
+     ],
+     [
+      12,
+      10
+     ],
+     [
+      12,
+      8
+     ],
+     [
+      15,
+      8
+     ],
+     [
+      15,
+      2
+     ],
+     [
+      6,
+      2
+     ]
+    ],
+    "rayon": [
+     6,
+     1
+    ]
+   }
+  ]
+ },
+ "plan": [
+  "##################",
+  "#GGGGGGGGGGGGGGGG#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#,,RRRRRRRRRRRR,,#",
+  "#,,............,,#",
+  "#,,RRRRRRRRRRRR,,#",
+  "#,,............,,#",
+  "#,,RRRRRRRRRRRR,,#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#,,KKKKKKKKK,,,,,#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#O################"
+ ],
+ "robots": [
+  {
+   "id": "zip",
+   "nom": "Zip",
+   "depart": [
+    16,
+    10
+   ],
+   "orientation": "nord",
+   "suiveur": true,
+   "cycles": 5,
+   "api": [
+    "capteurs",
+    "moteurs",
+    "arrivee",
+    "livrer"
+   ],
+   "code_initial": ""
+  }
+ ],
+ "api": [
+  "capteurs",
+  "moteurs",
+  "arrivee",
+  "livrer"
+ ],
+ "syntaxe": [
+  "boucle_while",
+  "conditions",
+  "boucle_for",
+  "variables",
+  "arithmetique"
+ ],
+ "builtins": [
+  "print"
+ ],
+ "code_initial": "",
+ "solutions": {
+  "zip": "while not arrivee():\n    g, d = capteurs()\n    if g:\n        moteurs(10, 100)\n    elif d:\n        moteurs(100, 10)\n    else:\n        moteurs(100, 100)\nmoteurs(0, 0)\nlivrer()\n"
+ }
+}

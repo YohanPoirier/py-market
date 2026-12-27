@@ -28,6 +28,7 @@ const API_ARITY := {
 	"remplacer": 0,
 	"lire_pile": 0, "echanger": 1,
 	"sorties": 0, "voisins": 1, "fleche": 2,
+	"capteurs": 0, "moteurs": 2, "arrivee": 0, "livrer": 0,
 }
 
 const API_DOC := {
@@ -49,6 +50,10 @@ const API_DOC := {
 	"remplacer": "remplacer() : le drone remplace les fruits ou les légumes du cageot sous lui par des frais : sa pince remonte ceux du cageot, puis redescend avec les nouveaux (3 ticks). Sur un cageot frais : du temps perdu.",
 	"lire_pile": "lire_pile() : la liste des numéros des caisses de la pile, de bas en haut, par exemple [4, 1, 6, 2, 5, 3] (instantané)",
 	"echanger": "echanger(j) : la tour échange la caisse n° j de la pile (en partant de 0, en bas) et celle juste au-dessus, j + 1 (3 ticks). La pile, elle, ne se met pas à jour toute seule dans ta liste !",
+	"capteurs": "capteurs() : ce que voient les deux capteurs, placés à l'avant de part et d'autre de la ligne : (gauche, droite), deux booléens, True quand le capteur est au-dessus de la ligne (instantané)",
+	"moteurs": "moteurs(gauche, droite) : règle la vitesse des deux moteurs, de -100 (marche arrière à fond) à 100 (en avant à fond) ; les moteurs tournent ensuite jusqu'au prochain réglage (un cycle : le robot réagit 5 fois par seconde)",
+	"arrivee": "arrivee() : True quand le robot est sur le carré vert de livraison, au bout de la ligne (instantané)",
+	"livrer": "livrer() : pose la caisse dans le rayon ; il faut être arrêté sur le carré vert",
 	"sorties": "sorties() : la liste des sorties du magasin, sous forme de cases (ligne, colonne) (instantané)",
 	"voisins": "voisins(case) : la liste des cases (ligne, colonne) du sol voisines de case, au nord, à l'est, au sud et à l'ouest ; les rayons, les murs et les caisses n'y sont pas (instantané)",
 	"fleche": "fleche(case, vers) : allume sur la case (ligne, colonne) une flèche au sol qui pointe vers vers : une direction (nord, sud, est, ouest) ou la case voisine visée (instantané)",
@@ -102,6 +107,19 @@ var evac_alarme_t := -1  # tick du déclenchement de l'alarme (-1 : pas encore)
 var evac_pompiers: Array = []  # {pos, prev, etat ("attend", "marche", "arret", "sorti"), t (tick du dernier pas), sortie}
 var evac_limite := 16  # secondes (ticks) pour sortir
 var evac_loin: Array = []  # cases les plus éloignées d'une sortie
+# niveau du suiveur de ligne (clé "ligne") : un petit robot rapide à deux moteurs suit une ligne au sol, en
+# continu (pas case par case), avec deux capteurs de part et d'autre de la ligne
+var suiv := false
+var suiv_pts := PackedVector2Array()  # la ligne, en coordonnées de cases (centre de la case (c, r) = (c + 0.5, r + 0.5))
+var suiv_fin := Vector2.ZERO  # centre du carré vert de livraison
+var suiv_route := 0
+var suiv_limite := 90  # ticks (secondes) avant l'ouverture
+var suiv_livre_t := -1
+var suiv_rayon := Vector2i.ZERO  # la case du rayon à remplir (voisine de l'arrivée)
+const SUIV_DEMI := 0.07  # demi-largeur de la ligne (en cases)
+const SUIV_ECART := 0.11  # écart de chaque capteur à l'axe du robot
+const SUIV_AVANT := 0.20  # les capteurs sont à l'avant
+const SUIV_VOIE := 0.32  # écartement des roues
 var fresh_t: Dictionary = {}  # cageot -> tick où le drone l'a remplacé (des produits tout frais ne pourrissent pas tout de suite)
 const FRAIS_MIN := 20
 var taken: Dictionary = {}  # étagères déjà vidées : case de l'étagère -> true
@@ -266,6 +284,8 @@ func _init(p_level: Dictionary, codes: Dictionary, p_seed: int) -> void:
 		rb["drone"] = spec.get("drone", false)
 		rb["trieuse"] = spec.get("trieuse", false)
 		rb["centrale"] = spec.get("centrale", false)
+		rb["suiveur"] = spec.get("suiveur", false)
+		rb["cycles"] = int(spec.get("cycles", 1))
 		rb["ech_t"] = -99  # dernier échange de la tour de tri (pour le dessin)
 		rb["ech_j"] = 0
 		rb["ech_avant"] = []
@@ -403,6 +423,117 @@ func _tri_inversions() -> int:
 			if int(tri_pile[a]) > int(tri_pile[b]):
 				c += 1
 	return c
+
+
+## Le sol où roule le suiveur.
+func _suiv_sol(p: Vector2) -> bool:
+	return ["couloir", "sol", "seuil", "limite"].has(cells.get(Vector2i(floori(p.x), floori(p.y)), ""))
+
+
+## La ligne : un trajet de case en case (centres), avec des virages arrondis (rayon d'une demi-case).
+func _suiv_trace(wp: Array) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var c: Array = []
+	for w in wp:
+		c.append(Vector2(float(w[0]) + 0.5, float(w[1]) + 0.5))
+	pts.append(c[0])
+	var rr := 0.5
+	for i in range(1, c.size() - 1):
+		var a: Vector2 = c[i - 1]
+		var b: Vector2 = c[i]
+		var d: Vector2 = c[i + 1]
+		var u1 := (b - a).normalized()
+		var u2 := (d - b).normalized()
+		var p1 := b - u1 * rr
+		var p2 := b + u2 * rr
+		pts.append(p1)
+		for k in range(1, 8):  # l'arc, approché par de petits segments (courbe de Bézier de b)
+			var t := float(k) / 8.0
+			pts.append(p1.lerp(b, t).lerp(b.lerp(p2, t), t))
+		pts.append(p2)
+	pts.append(c[c.size() - 1])
+	return pts
+
+
+func _init_suiveur() -> void:
+	suiv = true
+	var cfg: Dictionary = level.ligne
+	suiv_limite = int(cfg.get("limite", 90))
+	var srng := RandomNumberGenerator.new()
+	srng.seed = rng.seed + 5113
+	var routes: Array = cfg.routes
+	suiv_route = srng.randi_range(0, routes.size() - 1)
+	var wp: Array = routes[suiv_route].chemin
+	suiv_pts = _suiv_trace(wp)
+	suiv_fin = suiv_pts[suiv_pts.size() - 1]
+	var rv: Array = routes[suiv_route].rayon
+	suiv_rayon = Vector2i(int(rv[0]), int(rv[1]))
+	for rb in robots:
+		if rb.suiveur:
+			var p0 := suiv_pts[0]
+			var dir := (suiv_pts[1] - p0).normalized()
+			rb["sx"] = p0.x
+			rb["sy"] = p0.y
+			rb["th"] = atan2(dir.y, dir.x)
+			rb["mg"] = 0.0
+			rb["md"] = 0.0
+			rb["poses"] = [[p0.x, p0.y, rb.th]]  # les poses de ce tick (une par cycle), pour le dessin
+			rb["crash"] = false
+			rb["vu"] = [false, false]
+			rb.pos = floori(p0.x)
+			rb.ry = floori(p0.y)
+
+
+func _suiv_dist(q: Vector2) -> float:
+	var best := 1e9
+	for i in suiv_pts.size() - 1:
+		var a := suiv_pts[i]
+		var b := suiv_pts[i + 1]
+		var ab := b - a
+		var t := clampf((q - a).dot(ab) / maxf(1e-9, ab.length_squared()), 0.0, 1.0)
+		best = minf(best, q.distance_to(a + ab * t))
+	return best
+
+
+func _suiv_capteurs(rb: Dictionary) -> Array:
+	var h := Vector2(cos(rb.th), sin(rb.th))
+	var gche := Vector2(h.y, -h.x)  # la gauche du robot
+	var av := Vector2(rb.sx, rb.sy) + h * SUIV_AVANT
+	return [_suiv_dist(av + gche * SUIV_ECART) <= SUIV_DEMI, _suiv_dist(av - gche * SUIV_ECART) <= SUIV_DEMI]
+
+
+## Un cycle de déplacement (dt en ticks) : deux roues, la droite plus rapide fait tourner à gauche.
+func _suiv_bouge(rb: Dictionary, dt: float) -> void:
+	if rb.crash or rb.hs:
+		return
+	var vmax := float(level.ligne.get("vitesse", 0.5))  # cases par tick, moteurs à 100
+	var vg: float = rb.mg / 100.0 * vmax
+	var vd: float = rb.md / 100.0 * vmax
+	for k in 4:
+		var h := dt / 4.0
+		rb.th -= (vd - vg) / SUIV_VOIE * h
+		var nx: float = rb.sx + (vg + vd) / 2.0 * cos(rb.th) * h
+		var ny: float = rb.sy + (vg + vd) / 2.0 * sin(rb.th) * h
+		if not _suiv_sol(Vector2(nx, ny)):
+			rb.crash = true
+			rb.hs = true
+			events.append({"id": rb.id, "nom": rb.nom, "line": rb.vm.last_line, "msg": "Le suiveur a quitté la ligne et percuté un rayon (ou un mur)."})
+			break
+		rb.sx = nx
+		rb.sy = ny
+	rb.pos = floori(rb.sx)
+	rb.ry = floori(rb.sy)
+	rb.vu = _suiv_capteurs(rb)
+	rb.poses.append([rb.sx, rb.sy, rb.th])
+
+
+func _tick_suiveur() -> void:
+	if suiv_livre_t >= 0:
+		status = "victoire"
+		message = "La caisse est livrée en %d secondes : le rayon est plein avant l'ouverture !" % suiv_livre_t
+	elif tick_n >= suiv_limite:
+		status = "defaite"
+		message = "8 h : le magasin ouvre et le rayon est encore vide !"
 
 
 ## Le sol où l'on marche pendant l'évacuation (les bandes jaunes comprises).
@@ -616,6 +747,8 @@ func _init_store() -> void:
 		_init_tri()
 	if level.has("evacuation"):
 		_init_evac()
+	if level.has("ligne"):
+		_init_suiveur()
 	var ch: Dictionary = tcfg.get("chutes", {})
 	if not ch.is_empty():
 		var crng := RandomNumberGenerator.new()  # tirage à part : ne change pas le reste du magasin
@@ -1361,6 +1494,27 @@ func call_api(name: String, args: Array, rb: Dictionary):
 			return {"value": null, "cost": 1}
 		"lire_pile":
 			return {"value": PyOps.PyList.new(tri_pile.duplicate()), "cost": 0}
+		"capteurs":
+			return {"value": [bool(rb.vu[0]), bool(rb.vu[1])], "cost": 0}
+		"arrivee":
+			return {"value": Vector2(rb.sx, rb.sy).distance_to(suiv_fin) <= 0.35, "cost": 0}
+		"moteurs":
+			for v in args:
+				if not (typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT):
+					return PyOps.err("TypeError : moteurs(gauche, droite) attend deux nombres, de -100 à 100, pas %s." % PyOps.py_str(v))
+				if absf(float(v)) > 100.0:
+					return PyOps.err("ValueError : moteurs(gauche, droite) : chaque vitesse va de -100 à 100 (ici %s)." % PyOps.py_str(v))
+			rb.mg = float(args[0])
+			rb.md = float(args[1])
+			return {"value": null, "cost": 1}
+		"livrer":
+			if Vector2(rb.sx, rb.sy).distance_to(suiv_fin) > 0.35:
+				return PyOps.err("livrer() : le robot n'est pas sur le carré vert de livraison.")
+			if rb.mg != 0.0 or rb.md != 0.0:
+				return PyOps.err("livrer() : arrête d'abord les moteurs (moteurs(0, 0)), sinon la caisse tombe.")
+			if suiv_livre_t < 0:
+				suiv_livre_t = tick_n
+			return {"value": null, "cost": 2}
 		"sorties":
 			var lst: Array = []
 			for e in evac_sorties:
@@ -1930,7 +2084,17 @@ func tick() -> void:
 		if rb.hs:
 			continue
 		var vm = rb.vm
-		vm.step()
+		if rb.suiveur:  # le suiveur réagit plusieurs fois par tick, et roule entre deux réactions
+			rb.poses = [rb.poses[rb.poses.size() - 1]]
+			for k in int(rb.cycles):
+				vm.step()
+				if not vm.error.is_empty():
+					break
+				_suiv_bouge(rb, 1.0 / float(rb.cycles))
+				if rb.hs:
+					break
+		else:
+			vm.step()
 		if not vm.error.is_empty():
 			# une erreur ne stoppe pas la partie : ce robot-là est simplement hors service
 			rb.hs = true
@@ -1944,6 +2108,9 @@ func tick() -> void:
 	if store:
 		if evac:
 			_tick_evac()
+			return
+		if suiv:
+			_tick_suiveur()
 			return
 		_tick_chutes()
 		_tick_etals()
