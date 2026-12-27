@@ -2046,7 +2046,7 @@ func _bip_pose(lay: Dictionary, rb: Dictionary) -> Dictionary:
 		var co: Dictionary = cl.co
 		var t := _t_now() - float(co.t0)
 		var n := int(co.n)
-		var ns: float = world.checkout_scan_end(n, true)
+		var ns: float = world.co_scan_end(co)
 		var td := -1.0
 		if co.has("dit"):
 			td = t - (float(co.dit) - float(co.t0))
@@ -2055,7 +2055,7 @@ func _bip_pose(lay: Dictionary, rb: Dictionary) -> Dictionary:
 		var grow := 0.0
 		var printing := 0.0
 		for j in n:
-			var sc: float = world.checkout_scan_time(j, true)
+			var sc: float = world.co_scan_time(co, j)
 			if absf(t - sc) < 0.16:
 				P.beep = true
 			if t >= sc:
@@ -2099,7 +2099,7 @@ func _bip_client(rb: Dictionary) -> Dictionary:
 	var k := Vector2i(rb.pos, rb.ry)
 	var leave: float = world.CO_PRICE + world.CO_PAY + world.CO_TAKE
 	for c in world.clients:
-		if c.state == "actif" and c.has("co") and c.co.k == k:
+		if c.state == "actif" and c.has("co") and c.co.k == k and not c.co.get("attend", false):
 			var t := _t_now() - float(c.co.t0)
 			if t >= 0.0 and (not c.co.has("dit") or _t_now() - float(c.co.dit) < leave):
 				return c
@@ -3414,8 +3414,8 @@ func _draw_checkout_flow(lay: Dictionary) -> void:
 		var co: Dictionary = cl.co
 		var t := _t_now() - float(co.t0)
 		var n := int(co.n)
-		var send: float = world.checkout_price_at(co)  # (annonce du prix)
-		if t < 0.0 or t > send + world.CO_PRICE + world.CO_PAY + world.CO_TAKE:
+		var pris: float = world.co_pris(co)  # (il reprend ses articles quand il a payé)
+		if t < 0.0 or t > pris + world.CO_TAKE:
 			continue
 		var k: Vector2i = co.k
 		var lr := _cell_rect(lay, lay.ox + k.x, lay.oy + k.y)  # case du caissier (gauche du meuble)
@@ -3423,16 +3423,19 @@ func _draw_checkout_flow(lay: Dictionary) -> void:
 		var scan_x := lr.position.x + s * 0.75
 		var sc_cell: Vector2i = co.get("s", k + Vector2i(1, 1))  # où le client pose ses articles
 		var right_x := lr.position.x + (float(sc_cell.x - k.x) + 0.5) * s
-		var taken: bool = t >= send + world.CO_PRICE + world.CO_PAY
+		var taken: bool = t >= pris
+		var barre_x := INF  # (la barre « client suivant » : devant ses articles qui attendent)
 		for j in n:
 			var put: float = world.CO_PLACE * float(j) + 0.3
 			if t < put:
 				continue
-			var sc: float = world.checkout_scan_time(j, co.get("robot", false))
+			var sc: float = world.co_scan_time(co, j)
 			if taken and t >= sc and not (co.get("robot", false) and int(co.get("repris_idx", -1)) == j):
 				continue  # (une déco refusée reste sur le comptoir quand le client reprend ses courses)
 			var x := _co_item_x(lr, s, co, j, t)
 			var robot_co: bool = co.get("robot", false)
+			if robot_co and t < sc:
+				barre_x = minf(barre_x, x)
 			var nm0: String = String(co.get("articles0", [])[j]) if j < co.get("articles0", []).size() else ""
 			var dy := 0.0  # (au bout du tapis de Bip : au fond ou devant)
 			if robot_co and t >= sc:
@@ -3450,6 +3453,9 @@ func _draw_checkout_flow(lay: Dictionary) -> void:
 			ProductView.draw(self, Vector2(x, belt_y + dy), s * 0.20, nm)
 			if absf(t - sc) < 0.18 and not robot_co:  # bip du scanner
 				draw_line(Vector2(scan_x - s * 0.06, belt_y - s * 0.02), Vector2(scan_x + s * 0.06, belt_y - s * 0.02), Color(1, 0.2, 0.2, 0.9), 3.0)
+		# tant que le client d'avant n'a pas fini de payer, ses articles attendent derrière la barre
+		if co.get("robot", false) and barre_x < INF and co.get("attend", false):  # (puis Bip la retire)
+			_barre_suivant(Vector2(barre_x - s * 0.15, belt_y + s * 0.02), s)
 
 
 
@@ -3458,7 +3464,7 @@ func _draw_checkout_flow(lay: Dictionary) -> void:
 ## (d'un coup chez les caissiers humains, en glissant à la caisse du robot, qui le pousse de la main).
 func _co_item_x(lr: Rect2, s: float, co: Dictionary, j: int, t: float) -> float:
 	var put: float = world.CO_PLACE * float(j) + 0.3
-	var sc: float = world.checkout_scan_time(j, co.get("robot", false))
+	var sc: float = world.co_scan_time(co, j)
 	var k: Vector2i = co.k
 	var scan_x := lr.position.x + s * 0.75
 	var sc_cell: Vector2i = co.get("s", k + Vector2i(1, 1))
@@ -3530,7 +3536,8 @@ func _counter_lift(vp: Vector2) -> float:
 	for dx in [0, 1]:
 		for dy in [0, 1]:
 			var w := (fx if dx == 1 else 1.0 - fx) * (fy if dy == 1 else 1.0 - fy)
-			if w > 0.0 and world.cells.get(Vector2i(x0 + dx, y0 + dy - 1), "") == "caisse":
+			var au_dessus := Vector2i(x0 + dx, y0 + dy - 1)
+			if w > 0.0 and (world.cells.get(au_dessus, "") == "caisse" or (not world.borne.is_empty() and au_dessus == world.borne.case)):
 				acc += w
 	return 0.32 * acc
 
@@ -3579,7 +3586,7 @@ func _items_in_hand(cl: Dictionary) -> int:
 		return n
 	var co: Dictionary = cl.co
 	var t := _t_now() - float(co.t0)
-	if t >= world.checkout_price_at(co) + world.CO_PRICE + world.CO_PAY:
+	if t >= world.co_pris(co):
 		return n
 	var placed := 0
 	for j in int(co.n):
@@ -3751,7 +3758,7 @@ func _price_on_screen(k: Vector2i) -> String:
 		if cl.state != "actif" or not cl.has("co") or cl.co.k != k:
 			continue
 		var t := _t_now() - float(cl.co.t0)
-		var send: float = world.checkout_scan_end(int(cl.co.n), cl.co.get("robot", false))
+		var send: float = world.co_scan_end(cl.co)
 		if cl.co.get("robot", false) and not cl.co.has("dit"):
 			continue  # caisse robot : l'afficheur attend la somme demandée par le robot
 		if t >= send - 0.5 and t < world.checkout_price_at(cl.co) + world.CO_PRICE + world.CO_PAY + world.CO_TAKE:
@@ -4206,6 +4213,11 @@ func _draw_client(lay: Dictionary, cl: Dictionary) -> void:
 		face = 1.0
 	if inside and not cl.has("_vp"):  # deux clients qui se croisent dans une colonne : chacun s'écarte un peu
 		c.x += _side_step(cl, vp) * u
+	if not world.borne.is_empty() and cl.get("state", "") == "actif" and cl.has("co") and int(cl.co.get("billet", 0)) > 0 and cl.co.get("robot", false):
+		# celui qui paie à la borne se tient à côté d'elle, de profil, entre elle et le bout du comptoir
+		# (on voit l'écran et le bac) ; le décalage vient et part en douceur quand il s'en approche
+		var dv: Vector2 = vp - Vector2(world.borne.devant)
+		c.x += u * 0.30 * clampf(1.0 - absf(dv.x), 0.0, 1.0) * clampf(1.0 - absf(dv.y), 0.0, 1.0)
 	var feet := c + Vector2(-face * u * 0.20 if has_cart and vert == 0 else 0.0, u * 0.36)
 	var moving: bool = cl["_moving"] if cl.has("_moving") else _walking_now(cl)
 	var tt: float = float(cl._tt) if cl.has("_tt") else (deco_t if cl.has("_vp") else _t_now())
@@ -4311,8 +4323,8 @@ func _draw_client(lay: Dictionary, cl: Dictionary) -> void:
 	var head := "profil"
 	if vert != 0:
 		head = "dos" if vert < 0 else "face"
-	elif (cl.get("phase", "") == "regarde" or cl.get("phase", "") == "borne") and not angry:
-		head = "dos"  # (devant la borne : il regarde l'écran)
+	elif cl.get("phase", "") == "regarde" and not angry:
+		head = "dos"
 	elif cl.has("co") and cl.get("state", "") == "actif" and not angry:
 		var tco := _t_now() - float(cl.co.t0)
 		var tt1: float = world.checkout_price_at(cl.co)
@@ -5566,7 +5578,7 @@ func _draw_borne(ci: CanvasItem, lay: Dictionary) -> void:
 	var bac := Rect2(b.x - W * 0.38, fy + s * 0.12, W * 0.76, s * 0.26)
 	ci.draw_colored_polygon(BipView.rr(bac, s * 0.03), Color("#1f2633"))
 	ci.draw_colored_polygon(BipView.rr(Rect2(bac.position + Vector2(s * 0.02, s * 0.02), bac.size - Vector2(s * 0.04, s * 0.04)), s * 0.02), Color("#cfe8f6"))
-	if actif:
+	if actif and (int(bo.get("pris", -1)) < 0 or T < float(bo.pris)):
 		var pr := s * 0.052
 		var i := 0
 		for e in bo.rendu:
@@ -5613,7 +5625,7 @@ func _draw_borne_fg(lay: Dictionary, rb: Dictionary, hovered: bool) -> void:
 		return
 	var T := _borne_t()
 	var tomb := _borne_tombees(T)
-	if tomb.is_empty():
+	if tomb.is_empty() or (int(bo.get("pris", -1)) >= 0 and T >= float(bo.pris)):
 		return
 	var fini: bool = int(bo.t_fin) >= 0 and int(bo.reste) == 0 and tomb.size() == bo.rendu.size()  # (toutes tombées)
 	var opt: Array = bo.get("opt", [])
@@ -5664,3 +5676,23 @@ func _draw_borne_fg(lay: Dictionary, rb: Dictionary, hovered: bool) -> void:
 		for v in opt:
 			_piece(_ci, Vector2(x2, y2), r2, int(v), 0.75)
 			x2 += 2.0 * r2 + gap * 0.8
+
+
+## La barre « client suivant », posée en travers du tapis : un prisme gris, et son étiquette quand on
+## peut la lire (p : milieu de sa base, sur le tapis).
+func _barre_suivant(p: Vector2, s: float) -> void:
+	var w := s * 0.07
+	var h := s * 0.10
+	var pts := PackedVector2Array([p + Vector2(-w, 0), p + Vector2(-w * 0.45, -h), p + Vector2(w * 0.45, -h), p + Vector2(w, 0)])
+	draw_colored_polygon(pts, Color("#3d6fb6"))
+	draw_polyline(pts + PackedVector2Array([pts[0]]), OUTL, maxf(1.0, s * 0.01), true)
+	draw_line(p + Vector2(-w * 0.7, -h * 0.45), p + Vector2(w * 0.7, -h * 0.45), Color(1, 1, 1, 0.75), maxf(1.0, s * 0.012))
+	var fs := int(s * 0.075)
+	if fs >= 6:  # l'étiquette au-dessus de la barre
+		var font := _font(true)
+		var txt := "CLIENT SUIVANT"
+		var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var r := Rect2(Vector2(p.x - tw / 2.0 - 3, p.y - h - fs - 5), Vector2(tw + 6, fs + 4))
+		draw_rect(r, Color.WHITE)
+		draw_rect(r, Color("#3d6fb6"), false, 1.0)
+		draw_string(font, Vector2(r.position.x + 3, r.end.y - 3 - fs * 0.12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#3d6fb6"))

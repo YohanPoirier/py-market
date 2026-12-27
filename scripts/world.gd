@@ -836,7 +836,7 @@ func _init_store() -> void:
 		for k in range(1, 4):
 			reserved[dcell + Vector2i(0, -k)] = true
 	for ln in pay_cells:
-		lanes.append({"start": ln[0], "pay": ln[1], "queue": [], "occupant": -1, "spots": _queue_spots(ln[0], ln[2], reserved)})
+		lanes.append({"start": ln[0], "pay": ln[1], "queue": [], "occupant": -1, "suivant": -1, "spots": _queue_spots(ln[0], ln[2], reserved)})
 	checkout_zone = {}
 	for ln in lanes:
 		checkout_zone[ln.start] = true
@@ -1006,8 +1006,8 @@ func _client_stage(cl: Dictionary) -> bool:
 						return true
 			var best := 0
 			for i in lanes.size():
-				var load_i: int = lanes[i].queue.size() + (1 if int(lanes[i].occupant) >= 0 else 0)
-				var load_b: int = lanes[best].queue.size() + (1 if int(lanes[best].occupant) >= 0 else 0)
+				var load_i: int = lanes[i].queue.size() + (1 if int(lanes[i].occupant) >= 0 else 0) + (1 if int(lanes[i].suivant) >= 0 else 0)
+				var load_b: int = lanes[best].queue.size() + (1 if int(lanes[best].occupant) >= 0 else 0) + (1 if int(lanes[best].suivant) >= 0 else 0)
 				if load_i < load_b:
 					best = i
 			cl.lane = best
@@ -1036,9 +1036,15 @@ func _client_stage(cl: Dictionary) -> bool:
 			var ln: Dictionary = lanes[int(cl.lane)]
 			var me := int(cl.id)
 			var q: int = ln.queue.find(me)
-			if q == 0 and int(ln.occupant) < 0:  # son tour : il va au bout du tapis
+			# son tour : il va au bout du tapis. À la caisse de Bip, il peut y aller avant que le client
+			# d'avant ait fini de payer, dès que ses articles sont tous passés : il pose les siens derrière
+			# la barre « client suivant », et Bip ne les passe qu'une fois l'autre parti.
+			if q == 0 and (int(ln.occupant) < 0 or (int(ln.suivant) < 0 and _caisse_avance(ln))):
 				ln.queue.pop_front()
-				ln.occupant = me
+				if int(ln.occupant) < 0:
+					ln.occupant = me
+				else:
+					ln.suivant = me
 				cl.stage = "caisse"
 				cl.path = _client_path(here, ln.start)
 				cl.start_at = int(cl.step) + cl.path.size()
@@ -1072,15 +1078,22 @@ func _client_stage(cl: Dictionary) -> bool:
 				borne.t_in = tick_n
 				borne.t_fin = -1
 				borne.opt = []
+				borne.pris = -1
 				cl.phase = "borne"
 				cl.face = -1
 				if int(borne.reste) <= 0:
 					_monnaie_rendue()
 				_pause(cl, 1)
 				return false
-			if int(borne.t_fin) >= 0 and tick_n >= int(borne.t_fin) + BORNE_PRISE:  # il ramasse sa monnaie
+			if int(borne.t_fin) >= 0 and tick_n >= int(borne.t_fin) + BORNE_PRISE:
+				if not cl.co.has("pris"):  # il a rangé sa monnaie : il reprend ses articles au bout du comptoir
+					cl.co["pris"] = float(tick_n)
+					borne.pris = tick_n
+					_pause(cl, int(ceil(CO_TAKE + 0.4)))
+					return false
 				borne.client = -1
 				borne.etat = ""
+				_caisse_liberee(int(cl.lane))  # il a fini de payer : Bip peut passer au client suivant
 				cl.phase = "marche"
 				cl.stage = "sortie"
 				cl.path = _client_path(here, cl.door) + _client_path(cl.door, cl.s_out)
@@ -1093,7 +1106,7 @@ func _client_stage(cl: Dictionary) -> bool:
 			_pause(cl, 1)
 			return false
 		"caisse":  # il a payé : la caisse se libère, il ressort
-			lanes[int(cl.lane)].occupant = -1
+			_caisse_liberee(int(cl.lane))
 			cl.stage = "sortie"
 			cl.path = _client_path(here, cl.door) + _client_path(cl.door, cl.s_out)
 			return true
@@ -1157,12 +1170,62 @@ func checkout_price_at(co: Dictionary) -> float:
 	return maxf(checkout_scan_end(int(co.n)), float(co.ta) - float(co.t0) + CO_TURN)
 
 
+## Décalage du passage au scanner (en ticks, depuis l'arrivée au bout du tapis) : à la caisse de Bip,
+## les articles du client suivant attendent derrière la barre que le client d'avant ait fini de payer.
+func co_decalage(co: Dictionary) -> float:
+	if co.has("ts"):
+		return float(co.ts) - float(co.t0)
+	return 1.0e6 if co.get("attend", false) else 0.0
+
+
+## Moment (depuis l'arrivée au bout du tapis) où l'article j passe au scanner, et où tout est passé.
+func co_scan_time(co: Dictionary, j: int) -> float:
+	return co_decalage(co) + checkout_scan_time(j, co.get("robot", false))
+
+
+func co_scan_end(co: Dictionary) -> float:
+	return co_decalage(co) + checkout_scan_end(int(co.n), co.get("robot", false))
+
+
+## Moment (depuis l'arrivée au bout du tapis) où le client reprend ses articles : après avoir payé ;
+## à la borne, après avoir rangé sa monnaie.
+func co_pris(co: Dictionary) -> float:
+	if co.get("robot", false) and int(co.get("billet", 0)) > 0:
+		return float(co.pris) - float(co.t0) if co.has("pris") else 1.0e9
+	return checkout_price_at(co) + CO_PRICE + CO_PAY
+
+
+## Le client de la caisse a tous ses articles passés et a quitté le bout du tapis : le suivant peut y
+## poser les siens (caisse de Bip seulement).
+func _caisse_avance(ln: Dictionary) -> bool:
+	if _robot_cashier(ln.pay + Vector2i(0, -1)).is_empty():
+		return false
+	for c in clients:
+		if int(c.id) == int(ln.occupant) and c.state == "actif" and c.has("co") and int(c.step) > int(c.start_at):
+			return float(tick_n) - float(c.co.t0) >= co_scan_end(c.co)
+	return false
+
+
+## Le client a fini de payer et s'en va : la caisse passe au suivant (s'il a déjà posé ses articles,
+## Bip commence à les passer).
+func _caisse_liberee(li: int) -> void:
+	var ln: Dictionary = lanes[li]
+	ln.occupant = int(ln.suivant)
+	ln.suivant = -1
+	if int(ln.occupant) < 0:
+		return
+	for c in clients:
+		if int(c.id) == int(ln.occupant) and c.has("co") and c.co.get("attend", false):
+			c.co.erase("attend")
+			c.co["ts"] = float(tick_n)
+
+
 ## La borne de monnaie : sa case ne se traverse pas, on se place devant (la case du dessous).
 func _init_borne(rb: Dictionary) -> void:
 	var c := Vector2i(rb.pos, rb.ry)
 	cells[c] = "machine"
 	borne = {"case": c, "devant": c + Vector2i(0, 1), "client": -1, "etat": "", "du": 0, "paye": 0, "reste": 0,
-		"rendu": [], "t_in": -99, "t_fin": -1, "opt": []}
+		"rendu": [], "t_in": -99, "t_fin": -1, "opt": [], "pris": -1}
 
 
 ## Les pièces que rend la borne (en ₽), de la plus petite à la plus grande.
@@ -1308,7 +1371,7 @@ func _robot_client(rb: Dictionary, need_scan := true) -> Dictionary:
 	var k := Vector2i(rb.pos, rb.ry)
 	for cl in clients:
 		if cl.state == "actif" and cl.co_state == "attente_robot" and cl.co.k == k and not cl.co.has("dit"):
-			if not need_scan or float(tick_n) - float(cl.co.t0) >= checkout_scan_end(int(cl.co.n), true):
+			if not need_scan or float(tick_n) - float(cl.co.t0) >= co_scan_end(cl.co):
 				return cl
 	return {}
 
@@ -1405,6 +1468,10 @@ func _client_next(cl: Dictionary) -> void:
 		cl["co"] = {"k": cl.lane_k, "s": Vector2i(cl.x, cl.ry), "t0": float(tick_n), "n": n, "prix": n * 3 + (int(cl.look) % 5) + 0.01 * float((int(cl.look) * 37) % 100)}
 		if not _robot_cashier(cl.lane_k).is_empty():
 			cl.co["robot"] = true
+			if int(lanes[int(cl.lane)].occupant) != int(cl.id):  # le client d'avant n'a pas fini de payer :
+				cl.co["attend"] = true  # ses articles attendent derrière la barre
+			else:
+				cl.co["ts"] = float(tick_n)
 		else:  # caisse tenue par un caissier : carte ou billet, il s'en occupe (rien ne change pour la suite)
 			cl.co["billet"] = _billet_pour(cl, maxi(1, roundi(float(cl.co.prix))))
 		if level.has("caisse"):
@@ -1415,10 +1482,11 @@ func _client_next(cl: Dictionary) -> void:
 	if cl.co_state == "attente_robot":  # face au robot caissier : il attend qu'on lui demande la somme
 		var co2: Dictionary = cl.co
 		if co2.has("dit"):
-			cl.co_state = "billet" if int(co2.get("billet", 0)) > 0 else "paie"  # (billet : il ira ensuite à la borne)
-			_pause(cl, maxi(1, int(ceil(float(co2.dit) + CO_PRICE + CO_PAY + CO_TAKE - float(tick_n)))))
+			var billet := int(co2.get("billet", 0)) > 0  # (billet : il va payer à la borne, ses articles restent au bout du comptoir)
+			cl.co_state = "billet" if billet else "paie"
+			_pause(cl, maxi(1, int(ceil(float(co2.dit) + CO_PRICE + CO_PAY + (0.0 if billet else CO_TAKE) - float(tick_n)))))
 			return
-		var waited := tick_n - int(float(co2.t0) + checkout_scan_end(int(co2.n), co2.get("robot", false)))
+		var waited := tick_n - int(float(co2.t0) + co_scan_end(co2))
 		var pat := int(level.get("caisse", {}).get("patience", 30))
 		if waited > 0 and waited % pat == 0:  # il s'impatiente (et de plus en plus)
 			mecontentement += 1  # il attend depuis trop longtemps
@@ -1429,7 +1497,6 @@ func _client_next(cl: Dictionary) -> void:
 		if int(borne.client) >= 0:
 			_pause(cl, 1)
 			return
-		lanes[int(cl.lane)].occupant = -1  # la caisse se libère : Bip peut passer au client suivant
 		borne.client = int(cl.id)
 		borne.etat = "attend"
 		cl.co_state = "borne"
