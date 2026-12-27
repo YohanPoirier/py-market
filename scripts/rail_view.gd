@@ -5421,10 +5421,11 @@ func _draw_zip(lay: Dictionary, rb: Dictionary, hovered: bool) -> void:
 	_ci.draw_style_box(sb, body)
 	# l'avant arrondi, avec les capteurs
 	_ci.draw_rect(Rect2(Vector2(u * 0.16, -u * 0.13), Vector2(u * 0.06, u * 0.26)), Color("#24548f"))
-	for k in 2:
-		var sy: float = (-1.0 if k == 0 else 1.0) * world.SUIV_ECART * u
+	var ecs: Array = world.suiv_ecarts()
+	for k in ecs.size():
+		var sy: float = float(ecs[k]) * u
 		var sp: Vector2 = Vector2(world.SUIV_AVANT * u, sy)
-		var on: bool = rb.vu[k]
+		var on: bool = rb.vu[k] if k < rb.vu.size() else false
 		if on:
 			_ci.draw_circle(sp, u * 0.075, Color(1.0, 0.2, 0.15, 0.35))
 		_ci.draw_circle(sp, u * 0.035, OUTL)

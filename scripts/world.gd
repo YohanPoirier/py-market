@@ -479,7 +479,9 @@ func _init_suiveur() -> void:
 			rb["md"] = 0.0
 			rb["poses"] = [[p0.x, p0.y, rb.th]]  # les poses de ce tick (une par cycle), pour le dessin
 			rb["crash"] = false
-			rb["vu"] = [false, false]
+			rb["vu"] = []
+			for e in suiv_ecarts():
+				rb.vu.append(false)
 			rb.pos = floori(p0.x)
 			rb.ry = floori(p0.y)
 
@@ -495,11 +497,26 @@ func _suiv_dist(q: Vector2) -> float:
 	return best
 
 
+## Les écarts des capteurs à l'axe du robot, de gauche à droite (en cases ; négatif = à gauche). Par défaut,
+## un capteur de chaque côté ; avec "ecarts": [0.08, 0.2], deux de chaque côté (intérieur et extérieur).
+func suiv_ecarts() -> Array:
+	var e: Array = level.get("ligne", {}).get("ecarts", [SUIV_ECART])
+	var out: Array = []
+	for k in range(e.size() - 1, -1, -1):
+		out.append(-float(e[k]))
+	for k in e.size():
+		out.append(float(e[k]))
+	return out
+
+
 func _suiv_capteurs(rb: Dictionary) -> Array:
 	var h := Vector2(cos(rb.th), sin(rb.th))
-	var gche := Vector2(h.y, -h.x)  # la gauche du robot
+	var drte := Vector2(-h.y, h.x)  # la droite du robot
 	var av := Vector2(rb.sx, rb.sy) + h * SUIV_AVANT
-	return [_suiv_dist(av + gche * SUIV_ECART) <= SUIV_DEMI, _suiv_dist(av - gche * SUIV_ECART) <= SUIV_DEMI]
+	var vus: Array = []
+	for e in suiv_ecarts():
+		vus.append(_suiv_dist(av + drte * float(e)) <= SUIV_DEMI)
+	return vus
 
 
 ## Un cycle de déplacement (dt en ticks) : deux roues, la droite plus rapide fait tourner à gauche.
@@ -1495,7 +1512,7 @@ func call_api(name: String, args: Array, rb: Dictionary):
 		"lire_pile":
 			return {"value": PyOps.PyList.new(tri_pile.duplicate()), "cost": 0}
 		"capteurs":
-			return {"value": [bool(rb.vu[0]), bool(rb.vu[1])], "cost": 0}
+			return {"value": rb.vu.duplicate(), "cost": 0}
 		"arrivee":
 			return {"value": Vector2(rb.sx, rb.sy).distance_to(suiv_fin) <= 0.35, "cost": 0}
 		"moteurs":
