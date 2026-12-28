@@ -918,4 +918,9 @@ func test_mauvaises() -> void:
 		var comp := compile_all(lv, srcs)
 		var w := play(lv, comp, int(tm.get("graine", 1)))
 		ok(w.status != "victoire" and String(tm.get("note", "")) != "", "mauvaise/%s : elle perd" % id, "%s %s" % [w.status, w.message])
+		var errs: Array = []  # un programme qui fait mal les choses, pas une erreur de Python
+		for rb in w.robots:
+			if not Dictionary(rb.vm.error).is_empty():
+				errs.append("%s : %s" % [rb.nom, rb.vm.error.get("msg", "")])
+		ok(errs.is_empty(), "mauvaise/%s : sans erreur à l'exécution" % id, str(errs))
 

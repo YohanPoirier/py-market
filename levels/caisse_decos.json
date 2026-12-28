@@ -100,9 +100,9 @@
   "bip": "while True:\n    if scan_termine():\n        t = tarifs()\n        total = 0\n        for p in liste_produits():\n            if p in t:\n                total += t[p]\n            else:\n                reprendre(p)\n        encaisser(total)\n    else:\n        attendre(1)\n"
  },
  "test_mauvaise": {
-  "note": "On cherche le prix des décorations, qui ne sont pas dans le tarif (KeyError).",
+  "note": "Les décorations ne sont pas comptées, mais on oublie de les reprendre : les clients repartent avec.",
   "robots": {
-   "bip": "while True:\n    if scan_termine():\n        t = tarifs()\n        total = 0\n        for p in liste_produits():\n            total += t[p]\n        encaisser(total)\n    else:\n        attendre(1)\n"
+   "bip": "while True:\n    if scan_termine():\n        t = tarifs()\n        total = 0\n        for p in liste_produits():\n            if p in t:\n                total += t[p]\n        encaisser(total)\n    else:\n        attendre(1)\n"
   }
  }
 }

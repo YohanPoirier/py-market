@@ -53,9 +53,9 @@
   8.0
  ],
  "test_mauvaise": {
-  "note": "Oubli des parenthèses : nettoyer au lieu de nettoyer().",
+  "note": "Le programme est vide (rien qu'un commentaire) : le robot ne fait rien, la tache reste.",
   "robots": {
-   "robo": "nettoyer\n"
+   "robo": "# le robot attend sans rien faire\n"
   }
  }
 }

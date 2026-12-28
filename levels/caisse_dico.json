@@ -98,9 +98,9 @@
   "bip": "while True:\n    if scan_termine():\n        t = tarifs()\n        total = 0\n        for p in liste_produits():\n            total += t[p]\n        encaisser(total)\n    else:\n        attendre(1)\n"
  },
  "test_mauvaise": {
-  "note": "On additionne les noms des produits au lieu de leurs prix (TypeError).",
+  "note": "« total = t[p] » au lieu de « total += t[p] » : seul le dernier article est payé.",
   "robots": {
-   "bip": "while True:\n    if scan_termine():\n        t = tarifs()\n        total = 0\n        for p in liste_produits():\n            total += p\n        encaisser(total)\n    else:\n        attendre(1)\n"
+   "bip": "while True:\n    if scan_termine():\n        t = tarifs()\n        total = 0\n        for p in liste_produits():\n            total = t[p]\n        encaisser(total)\n    else:\n        attendre(1)\n"
   }
  }
 }

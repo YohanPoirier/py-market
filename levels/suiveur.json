@@ -153,9 +153,9 @@
   "zip": "while not arrivee():\n    g, c, d = capteurs()\n    if g:\n        moteurs(10, 100)\n    elif d:\n        moteurs(100, 10)\n    else:\n        moteurs(100, 100)\nmoteurs(0, 0)\nlivrer()\n"
  },
  "test_mauvaise": {
-  "note": "Les moteurs sont inversés dans les virages : le robot tourne du mauvais côté et quitte la ligne.",
+  "note": "Zip suit bien la ligne, mais beaucoup trop prudemment (moteurs à 30 au lieu de 100) : il arrive après l'ouverture.",
   "robots": {
-   "zip": "while not arrivee():\n    g, c, d = capteurs()\n    if g:\n        moteurs(100, 10)\n    elif d:\n        moteurs(10, 100)\n    else:\n        moteurs(100, 100)\nmoteurs(0, 0)\nlivrer()\n"
+   "zip": "while not arrivee():\n    g, c, d = capteurs()\n    if g:\n        moteurs(3, 30)\n    elif d:\n        moteurs(30, 3)\n    else:\n        moteurs(30, 30)\nmoteurs(0, 0)\nlivrer()\n"
   }
  }
 }
