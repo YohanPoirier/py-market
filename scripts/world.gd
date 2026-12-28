@@ -1110,6 +1110,10 @@ func _client_stage(cl: Dictionary) -> bool:
 			return true
 		"stand":  # devant le stand : il sonne, attend qu'on le serve, prend son paquet et s'en va
 			var st: Dictionary = stands[int(cl.stand)]
+			if int(st.appel_t) < 0 and not _arrete(cl):  # (il finit son pas et s'arrête avant de sonner)
+				cl.phase = "stand"
+				_pause(cl, maxi(1, int(cl.arrive_t) + 2 - tick_n))
+				return false
 			if int(st.appel_t) < 0:
 				st.appel_t = tick_n
 				cl.phase = "stand"
@@ -1133,6 +1137,10 @@ func _client_stage(cl: Dictionary) -> bool:
 			_pause(cl, 1)
 			return false
 		"borne":  # devant la borne : il glisse son billet, attend sa monnaie, la ramasse et s'en va
+			if borne.etat == "attend" and not _arrete(cl):  # (il finit son pas et s'arrête d'abord)
+				cl.phase = "borne"
+				_pause(cl, maxi(1, int(cl.arrive_t) + 2 - tick_n))
+				return false
 			if borne.etat == "attend":
 				var co: Dictionary = cl.co
 				borne.etat = "rendu"
@@ -1433,6 +1441,16 @@ func _chemin_rapide(a: Vector2i, b: Vector2i, f: Dictionary) -> Dictionary:
 
 func _stand_de(st: Dictionary) -> String:
 	return {"boucherie": "de la boucherie", "poissonnerie": "de la poissonnerie", "fromagerie": "de la fromagerie"}.get(String(st.nom), String(st.nom))
+
+
+## Le client est arrivé, a fini son pas à l'écran et s'est arrêté un instant ? Il arrive (fin de son
+## dernier pas) au tick k, mais l'écran montre la fin de ce pas un tick plus tard et ce qui se passe
+## au tick k + 2 dès k + 1 : on attend donc deux ticks après l'arrivée.
+func _arrete(cl: Dictionary) -> bool:
+	if int(cl.get("arrive_t", -1)) < 0 or int(cl.get("arrive_stage", -1)) != hash(String(cl.stage)):
+		cl["arrive_t"] = tick_n
+		cl["arrive_stage"] = hash(String(cl.stage))
+	return tick_n >= int(cl.arrive_t) + 2
 
 
 ## La borne de monnaie : sa case ne se traverse pas, on se place devant (la case du dessous).

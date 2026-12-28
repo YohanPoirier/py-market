@@ -3464,7 +3464,7 @@ func _draw_checkout_flow(lay: Dictionary) -> void:
 				draw_line(Vector2(scan_x - s * 0.06, belt_y - s * 0.02), Vector2(scan_x + s * 0.06, belt_y - s * 0.02), Color(1, 0.2, 0.2, 0.9), 3.0)
 		# tant que le client d'avant n'a pas fini de payer, ses articles attendent derrière la barre
 		if co.get("robot", false) and barre_x < INF and co.get("attend", false):  # (puis Bip la retire)
-			_barre_suivant(Vector2(barre_x - s * 0.15, belt_y + s * 0.02), s)
+			_barre_suivant(Vector2(barre_x - s * 0.15, lr.position.y), s)
 
 
 
@@ -5687,21 +5687,31 @@ func _draw_borne_fg(lay: Dictionary, rb: Dictionary, hovered: bool) -> void:
 			x2 += 2.0 * r2 + gap * 0.8
 
 
-## La barre « client suivant », posée en travers du tapis : un prisme gris, et son étiquette quand on
-## peut la lire (p : milieu de sa base, sur le tapis).
+## La barre « client suivant », posée en travers du tapis (perpendiculaire à son sens de marche) :
+## un prisme bleu qui va du bord arrière au bord avant du tapis, avec la même pente que les lattes ;
+## son étiquette au-dessus quand on peut la lire. p : x de la barre au fond du tapis, y du haut de la case.
 func _barre_suivant(p: Vector2, s: float) -> void:
-	var w := s * 0.07
-	var h := s * 0.10
-	var pts := PackedVector2Array([p + Vector2(-w, 0), p + Vector2(-w * 0.45, -h), p + Vector2(w * 0.45, -h), p + Vector2(w, 0)])
-	draw_colored_polygon(pts, Color("#3d6fb6"))
-	draw_polyline(pts + PackedVector2Array([pts[0]]), OUTL, maxf(1.0, s * 0.01), true)
-	draw_line(p + Vector2(-w * 0.7, -h * 0.45), p + Vector2(w * 0.7, -h * 0.45), Color(1, 1, 1, 0.75), maxf(1.0, s * 0.012))
+	var ty := p.y + s * 0.34  # (le tapis : comme dans _draw_checkout)
+	var th := s * 0.20
+	var h := s * 0.07  # hauteur de la barre
+	var e := s * 0.055  # demi-épaisseur
+	var a := Vector2(p.x, ty + s * 0.015)  # bout du fond
+	var b := Vector2(p.x + s * 0.05, ty + th - s * 0.015)  # bout de devant
+	var flanc := PackedVector2Array([a + Vector2(e, 0), b + Vector2(e, 0), b + Vector2(e * 0.4, -h), a + Vector2(e * 0.4, -h)])
+	var dessus := PackedVector2Array([a + Vector2(-e * 0.4, -h), a + Vector2(e * 0.4, -h), b + Vector2(e * 0.4, -h), b + Vector2(-e * 0.4, -h)])
+	var bout := PackedVector2Array([b + Vector2(-e, 0), b + Vector2(e, 0), b + Vector2(e * 0.4, -h), b + Vector2(-e * 0.4, -h)])
+	draw_colored_polygon(flanc, Color("#2d5795"))
+	draw_colored_polygon(dessus, Color("#5b8fd8"))
+	draw_colored_polygon(bout, Color("#3d6fb6"))
+	draw_line(a + Vector2(e * 0.7, -h * 0.5), b + Vector2(e * 0.7, -h * 0.5), Color(1, 1, 1, 0.7), maxf(1.0, s * 0.012))
+	for poly in [flanc, bout]:
+		draw_polyline(poly + PackedVector2Array([poly[0]]), OUTL, maxf(1.0, s * 0.008), true)
 	var fs := int(s * 0.075)
-	if fs >= 6:  # l'étiquette au-dessus de la barre
+	if fs >= 6:  # l'étiquette au-dessus du bout du fond
 		var font := _font(true)
 		var txt := "CLIENT SUIVANT"
 		var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var r := Rect2(Vector2(p.x - tw / 2.0 - 3, p.y - h - fs - 5), Vector2(tw + 6, fs + 4))
+		var r := Rect2(Vector2(a.x - tw / 2.0 - 3, a.y - h - fs - 8), Vector2(tw + 6, fs + 4))
 		draw_rect(r, Color.WHITE)
 		draw_rect(r, Color("#3d6fb6"), false, 1.0)
 		draw_string(font, Vector2(r.position.x + 3, r.end.y - 3 - fs * 0.12), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#3d6fb6"))
