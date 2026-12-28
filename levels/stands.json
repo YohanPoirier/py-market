@@ -22,7 +22,7 @@
  ],
  "id": "stands",
  "titre": "Le marché frais",
- "enonce": "Otto ouvre un coin marché frais : une boucherie, une poissonnerie et une fromagerie, loin les unes des autres. Un seul robot tient les trois : Hop, le robot à tout faire. Quand un client sonne à un stand, Hop doit y aller par le plus court chemin et le servir.\n\nappel() donne la case où se placer, derrière le stand où un client attend depuis le plus longtemps (None si personne n'a sonné). position() donne la case de Hop, voisins(case) les cases du sol autour d'une case, aller(case) fait un pas vers une case voisine, et servir() sert le client.\n\nAu test incendie, le parcours en largeur posait des flèches : de chaque case, on savait de quelle case on venait. Cette fois, il faut s'en servir pour refaire le chemin. Pendant le parcours en largeur qui part de Hop, note dans un dictionnaire avant[v] la case d'où l'on arrive à v. Puis pars du stand et remonte de case en case avec avant, jusqu'à Hop : tu obtiens le chemin, à l'envers.\n\nChaque fois que Hop arrive à un stand, Otto compare son chemin au plus court possible. S'il est plus long, le client trouve le temps long.",
+ "enonce": "Otto ouvre un coin marché frais : une boucherie, une poissonnerie et une fromagerie, loin les unes des autres. Un seul robot tient les trois : Hop, le robot à tout faire. Quand un client sonne à un stand, Hop doit y aller par le plus court chemin et le servir.\n\nappel() donne la case où se placer, derrière le stand où un client attend depuis le plus longtemps (None si personne n'a sonné). position() donne la case de Hop, voisins(case) les cases du sol autour d'une case, aller(case) fait un pas vers une case voisine, et servir() sert le client.\n\nAu test incendie, le parcours en largeur posait des flèches : de chaque case, on savait de quelle case on venait. Cette fois, il faut s'en servir pour refaire le chemin. Pendant le parcours en largeur qui part de Hop, note dans un dictionnaire avant[v] la case d'où l'on arrive à v. Puis pars du stand et remonte de case en case avec avant, jusqu'à Hop : tu obtiens le chemin, à l'envers.\n\nRange tout cela dans une fonction aller_a(case), qui emmène Hop jusqu'à n'importe quelle case par le plus court chemin. Le reste du programme est déjà écrit, et tu te resserviras d'aller_a plus tard.\n\nChaque fois que Hop arrive à un stand, Otto compare son chemin au plus court possible. S'il est plus long, le client trouve le temps long.",
  "clients": {
   "nombre": 70,
   "apparition": [
@@ -86,7 +86,7 @@
     "servir",
     "attendre"
    ],
-   "code_initial": ""
+   "code_initial": "def aller_a(case):\n    # emmène Hop jusqu'à la case, par le plus court chemin\n    pass\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        aller_a(cible)\n        servir()\n"
   },
   {
    "id": "bip",
@@ -131,7 +131,7 @@
  ],
  "code_initial": "",
  "solutions": {
-  "hop": "def chemin(depart, arrivee):\n    # parcours en largeur depuis le départ : avant[v] est la case d'où l'on arrive à v\n    avant = {depart: depart}\n    file = [depart]\n    while len(file) > 0:\n        u = file.pop(0)\n        if u == arrivee:\n            break\n        for v in voisins(u):\n            if v not in avant:\n                avant[v] = u\n                file.append(v)\n    # on remonte du stand jusqu'au départ\n    ch = []\n    c = arrivee\n    while c != depart:\n        ch = [c] + ch\n        c = avant[c]\n    return ch\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        for c in chemin(position(), cible):\n            aller(c)\n        servir()\n",
+  "hop": "def chemin(depart, arrivee):\n    # parcours en largeur depuis le départ : avant[v] est la case d'où l'on arrive à v\n    avant = {depart: depart}\n    file = [depart]\n    while len(file) > 0:\n        u = file.pop(0)\n        if u == arrivee:\n            break\n        for v in voisins(u):\n            if v not in avant:\n                avant[v] = u\n                file.append(v)\n    # on remonte du stand jusqu'au départ\n    ch = []\n    c = arrivee\n    while c != depart:\n        ch = [c] + ch\n        c = avant[c]\n    return ch\n\ndef aller_a(case):\n    for c in chemin(position(), case):\n        aller(c)\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        aller_a(cible)\n        servir()\n",
   "bip": "while True:\n    if scan_termine():\n        total = 0\n        for p in liste_prix():\n            total += p\n        encaisser(total)\n    else:\n        attendre(1)\n"
  },
  "caisse": {
