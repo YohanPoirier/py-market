@@ -58,11 +58,11 @@
    "id": "robo",
    "nom": "Robo",
    "depart": [
-    3,
+    12,
     4
    ],
-   "orientation": "est",
-   "fige": "tuto_8"
+   "orientation": "ouest",
+   "fige": "tuto"
   },
   {
    "id": "drone",
@@ -129,7 +129,7 @@
  "taches": {},
  "code_initial": "",
  "solutions": {
-  "robo": "while True:\n    while regarder(nord) == \"mur\":\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(est)\n    deplacer(ouest)\n    while regarder(nord) == \"mur\":\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(ouest)\n    deplacer(est)\n",
+  "robo": "while True:\n    for i in range(9):\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(ouest)\n    for i in range(9):\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(est)\n",
   "drone": "",
   "cam": "while True:\n    cageots = []\n    for i in range(7, 11):\n        for j in range(11, 15):\n            if voir(i, j) == \"pourri\":\n                cageots.append((i, j))\n    envoyer(cageots)\n"
  },

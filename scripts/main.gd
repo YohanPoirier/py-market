@@ -11,6 +11,7 @@ const Interp = preload("res://scripts/interpreter.gd")
 const World = preload("res://scripts/world.gd")
 const TitleScreen = preload("res://scripts/title_screen.gd")
 const Libre = preload("res://scripts/libre.gd")
+const Etapes = preload("res://scripts/etapes.gd")
 ## Écran d'accueil : "caisse" (gros plan sur une caisse, le menu est le ticket), "facade" (la rue au
 ## petit matin, le menu est la liste de courses) ou "entrepot" (l'ancien écran).
 const ACCUEIL := "facade"
@@ -36,6 +37,9 @@ const PANEL_BG := Color(0.09, 0.10, 0.13)
 const BORDER := Color(0.20, 0.22, 0.27)
 
 var levels: Array = []
+var bases: Dictionary = {}  # id -> niveau à étapes complet (le tuto)
+var etape_k: Dictionary = {}  # id -> étape en cours
+var etape_max: Dictionary = {}  # id -> dernière étape atteinte
 var unlocked := 1
 var libre = null  # le mode libre en cours (scripts/libre.gd), ou null
 var libre_etat: Dictionary = {}  # son état enregistré (jour, argent, magasin, robots)
@@ -220,7 +224,20 @@ func _load_levels() -> void:
 	for id in index:
 		var d = JSON.parse_string(FileAccess.get_file_as_string("res://levels/%s.json" % id))
 		if d is Dictionary:
+			if d.has("etapes"):
+				bases[String(d.id)] = d
+				d = Etapes.etape(d, 0)
 			levels.append(d)
+
+
+## Remplace le niveau à étapes i par son étape k (et la retient).
+func _aller_etape(i: int, k: int) -> void:
+	var lid := String(levels[i].id)
+	if not bases.has(lid):
+		return
+	etape_k[lid] = clampi(k, 0, bases[lid].etapes.size() - 1)
+	etape_max[lid] = maxi(int(etape_max.get(lid, 0)), int(etape_k[lid]))
+	levels[i] = Etapes.etape(bases[lid], int(etape_k[lid]))
 
 
 func _load_progress() -> void:
@@ -231,11 +248,19 @@ func _load_progress() -> void:
 			for k in cfg.get_section_keys("codes"):
 				codes[k] = cfg.get_value("codes", k)
 		libre_etat = cfg.get_value("libre", "etat", {})
+		etape_max = cfg.get_value("progression", "etapes_max", {})
+		var ek: Dictionary = cfg.get_value("progression", "etapes", {})
+		for i in levels.size():
+			var lid := String(levels[i].get("id", ""))
+			if ek.has(lid):
+				_aller_etape(i, int(ek[lid]))
 
 
 func _save_progress() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("progression", "debloques", unlocked)
+	cfg.set_value("progression", "etapes", etape_k)
+	cfg.set_value("progression", "etapes_max", etape_max)
 	if not libre_etat.is_empty():
 		cfg.set_value("libre", "etat", libre_etat)
 	for k in codes:
@@ -247,6 +272,8 @@ func _save_progress() -> void:
 func _tag(i: int) -> String:
 	if levels[i].get("libre", false):
 		return "Mode libre"
+	if levels[i].has("nb_etapes"):
+		return "%s %d/%d" % [levels[i].etiquette, int(levels[i].etape) + 1, int(levels[i].nb_etapes)]
 	if levels[i].has("etiquette"):
 		return levels[i].etiquette
 	var n := 0
@@ -1294,6 +1321,21 @@ func _show_modal(kind: String) -> void:
 		"menu":
 			_modal_title("Menu", true)
 			modal_box.add_child(_modal_button("Recommencer le niveau", _restart_level))
+			if levels[cur].has("nb_etapes"):  # revenir à une étape déjà atteinte
+				var lid_m := String(levels[cur].id)
+				var row := HBoxContainer.new()
+				row.add_theme_constant_override("separation", 6)
+				row.alignment = BoxContainer.ALIGNMENT_CENTER
+				var lb := _label("Étape :")
+				row.add_child(lb)
+				for k in int(levels[cur].nb_etapes):
+					var b := _modal_button(str(k + 1), func(): _close_modal(); _aller_etape(cur, k); _save_progress(); _select_level(cur))
+					b.custom_minimum_size = Vector2(44, 0)
+					b.disabled = k > int(etape_max.get(lid_m, 0)) and not TESTS
+					b.toggle_mode = true
+					b.button_pressed = k == int(levels[cur].etape)
+					row.add_child(b)
+				modal_box.add_child(row)
 			modal_box.add_child(_modal_button("Aide", func(): _show_modal("aide")))
 			modal_box.add_child(_modal_button("Retour à l'accueil", _show_title))
 			if TESTS and levels[cur].has("solutions"):
@@ -1347,9 +1389,11 @@ func _show_modal(kind: String) -> void:
 				body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				body.custom_minimum_size = Vector2(MODAL_W - 20, 0)
 				modal_box.add_child(body)
+			if result_info.get("etape_suivante", false):
+				modal_box.add_child(_modal_button("Étape suivante", func(): _aller_etape(cur, int(levels[cur].etape) + 1); _save_progress(); _select_level(cur)))
 			if result_info.next:
 				modal_box.add_child(_modal_button("Suite" if levels[cur + 1].has("etiquette") else "Niveau suivant", func(): _select_level(cur + 1)))
-			if not result_info.next:  # après une victoire suivie d'un autre niveau, on passe obligatoirement à la suite
+			if not result_info.next and not result_info.get("etape_suivante", false):  # après une victoire suivie d'un autre niveau, on passe obligatoirement à la suite
 				modal_box.add_child(_modal_button("Fermer", _close_modal))
 		"libre_bilan":
 			var b: Dictionary = libre_bilan
@@ -1633,6 +1677,9 @@ func _wlabel(t: String) -> Label:
 func _code_from(level_id: String, robot_id: String) -> String:
 	if level_id == "":
 		return ""
+	if bases.has(level_id):  # le programme de la dernière étape (l'ouverture du magasin)
+		var kf := "%s#fin/%s" % [level_id, robot_id]
+		return String(codes[kf]) if codes.has(kf) else Etapes.derniere_solution(bases[level_id], robot_id)
 	if codes.has("%s/%s" % [level_id, robot_id]):
 		return codes["%s/%s" % [level_id, robot_id]]
 	for l in levels:
@@ -1642,6 +1689,8 @@ func _code_from(level_id: String, robot_id: String) -> String:
 
 
 func _level_title(level_id: String) -> String:
+	if bases.has(level_id):
+		return String(bases[level_id].get("titre", level_id))
 	for l in levels:
 		if l.id == level_id:
 			return l.get("titre", level_id)
@@ -1967,9 +2016,20 @@ func _finish() -> void:
 		if rb.hs:
 			broken.append(rb.nom)
 	var info := {"text": world.message, "replay": run_replay, "next": false, "hs": ", ".join(broken)}
-	if world.status == "victoire":
+	var lv_e: Dictionary = levels[cur]
+	if world.status == "victoire" and lv_e.has("nb_etapes") and int(lv_e.etape) + 1 < int(lv_e.nb_etapes):
+		info["title"] = "Bravo !"
+		info["color"] = Color.LIGHT_GREEN
+		info["etape_suivante"] = true
+		etape_max[String(lv_e.id)] = maxi(int(etape_max.get(String(lv_e.id), 0)), int(lv_e.etape) + 1)
+		_save_progress()
+	elif world.status == "victoire":
 		info["title"] = "Victoire !"
 		info["color"] = Color.LIGHT_GREEN
+		if lv_e.has("nb_etapes"):  # le programme final du tuto, repris tel quel dans les niveaux suivants
+			for rb in world.robots:
+				if codes.has(_key(rb.id)):
+					codes["%s#fin/%s" % [lv_e.id, rb.id]] = codes[_key(rb.id)]
 		if not run_replay:
 			if cur + 1 == unlocked and unlocked < levels.size():
 				unlocked += 1

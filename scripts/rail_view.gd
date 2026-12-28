@@ -556,6 +556,8 @@ func _draw_main() -> void:
 		var cls: Array = world.clients.filter(func(cl): return cl.state == "actif" or (cl.state == "attente" and cl.get("file", false)))
 		if not world.foule.is_empty():
 			cls.append_array(_foule_gens(lay))  # (les gens des attroupements, rangés avec les clients)
+		if world.level.has("employe"):
+			cls.append(_marcel())
 		cls.sort_custom(func(a, b): return _vis_y(a) < _vis_y(b))
 		# ordre de dessin autour de la porte : ceux qui sont dedans (ils « remontent » de derrière la
 		# façade), l'ouverture sombre, ceux qui passent la porte (assombris, masqués par la façade),
@@ -707,6 +709,8 @@ func _draw_hud() -> void:
 	var slots := _slots()
 	if _coords_on():
 		_draw_coords(lay, font)
+	if world.store:
+		_draw_marcel_bulle(lay, font)
 	# marqueurs de case discrets (coins) : voleurs en rouge, robots en bleu ; ils changent de case à mi-chemin
 	var rcells: Array = []
 	for rb in world.robots:
@@ -1695,7 +1699,7 @@ func _draw_facade_front(lay: Dictionary) -> void:
 	# une grande vitrine continue (les vitrines voisines réunies), montants fins, liseré bleu au-dessus
 	for stv in _window_strips(wins, cell):
 		var st: Rect2 = stv
-		_draw_glass(st, cell, light, 0.45)
+		_draw_glass(st, cell, light, 0.45, roundi((st.position.x - lay.x0) / cell * 4.0))  # (graine liée au plan, pas à l'écran)
 		var mx := st.position.x + cell
 		while mx < st.end.x - cell * 0.3:
 			draw_line(Vector2(mx, st.position.y), Vector2(mx, st.end.y), Color("#7b8494") * light, maxf(1.5, cell * 0.03))
@@ -1708,8 +1712,8 @@ func _draw_facade_front(lay: Dictionary) -> void:
 	# enseigne, sur le plus grand morceau de mur sans porte
 	var best := [fr.position.x, fr.end.x]
 	var bw := 0.0
-	for sp in spans:
-		if float(sp[1]) - float(sp[0]) > bw:
+	for sp in spans:  # (à largeur égale, le premier : sinon les arrondis du défilement la font sauter d'un côté à l'autre)
+		if float(sp[1]) - float(sp[0]) > bw + cell * 0.5:
 			bw = float(sp[1]) - float(sp[0])
 			best = sp
 	_draw_store_sign(Rect2(Vector2(best[0], top + cell * 0.08), Vector2(float(best[1]) - float(best[0]), cell * 0.24)), cell, light)
@@ -1762,11 +1766,11 @@ func _window_strips(wins: Array, cell: float) -> Array:
 
 ## Vitre : le ciel s'y reflète (dégradé, reflets en biais) et on devine plus ou moins les rayons
 ## derrière (inside, de 0 à 1).
-func _draw_glass(wr: Rect2, cell: float, light: Color, inside: float) -> void:
+func _draw_glass(wr: Rect2, cell: float, light: Color, inside: float, graine: int = 0) -> void:
 	_vgrad(wr, Color("#b9d6ea") * light, Color("#e4eff7") * light)
 	if inside > 0.0:
 		var rng := RandomNumberGenerator.new()
-		rng.seed = _hash(int(wr.position.x), 77)
+		rng.seed = _hash(graine, 77)
 		for L in 2:
 			var sy := wr.position.y + wr.size.y * (0.48 + 0.36 * L)
 			var x := wr.position.x + cell * 0.04
@@ -5947,6 +5951,42 @@ func _vis_y(cl: Dictionary) -> float:
 ## Hop passe dans leur case.
 const FOULE_PLACES := [[Vector2(0, 0)], [Vector2(-0.22, 0.04), Vector2(0.22, -0.04)], [Vector2(-0.26, 0.10), Vector2(0.26, 0.06), Vector2(0.0, -0.20)],
 	[Vector2(-0.24, -0.18), Vector2(0.24, -0.16), Vector2(-0.22, 0.16), Vector2(0.26, 0.18)]]
+
+## Marcel, l'employé de nuit du tuto (clé « employe » : {"pos", "bulle", "face"}) : un décor, pas un client.
+func _marcel() -> Dictionary:
+	var e: Dictionary = world.level.employe
+	var c := Vector2i(int(e.pos[0]), int(e.pos[1]))
+	var tn := {"hs": 3, "hc": 1, "sk": 1, "ts": 2, "tc": 2, "bs": 0, "bc": 0, "ac": 6}
+	return {"state": "decor", "x": c.x, "ry": c.y, "face": float(e.get("face", -1)), "cart": false, "look": 41, "fache_until": 0, "tenue": tn,
+		"wt": Vector2i.ZERO, "wf": Vector2i.ZERO, "pwt": Vector2i.ZERO, "pwf": Vector2i.ZERO, "ws": 0, "_vp": Vector2(c), "_moving": false,
+		"_vert": 0, "_nohold": true, "_scale": 0.95}
+
+
+## La bulle de Marcel, tant que le programme n'a pas commencé.
+func _draw_marcel_bulle(lay: Dictionary, font: Font) -> void:
+	if not world.level.has("employe") or world.tick_n > 0:
+		return
+	var e: Dictionary = world.level.employe
+	var label := String(e.get("bulle", ""))
+	if label == "":
+		return
+	var cell: float = lay.cell
+	var rc := _cell_rect(lay, lay.ox + int(e.pos[0]), lay.oy + int(e.pos[1]))
+	var fs := 14
+	var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var head := Vector2(rc.get_center().x, rc.position.y - cell * 0.15)
+	var bp := Vector2(clampf(head.x - tw * 0.5 - 7, 4.0, size.x - tw - 18), head.y - cell * 0.55 - 24)
+	var br := Rect2(bp, Vector2(tw + 14, 24))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1, 1, 1, 0.97)
+	sb.set_corner_radius_all(9)
+	sb.border_color = Color(0.2, 0.22, 0.28)
+	sb.set_border_width_all(1)
+	_hud.draw_style_box(sb, br)
+	var tx := clampf(head.x, br.position.x + 10, br.end.x - 10)
+	_hud.draw_colored_polygon(PackedVector2Array([Vector2(tx - 6, br.end.y - 1), Vector2(tx + 6, br.end.y - 1), head + Vector2(0, -cell * 0.12)]), Color(1, 1, 1, 0.97))
+	_hud.draw_string(font, bp + Vector2(7, 17), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.12, 0.13, 0.17))
+
 
 func _foule_gens(lay: Dictionary) -> Array:
 	var out: Array = []

@@ -6,6 +6,7 @@ const Interp = preload("res://scripts/interpreter.gd")
 const Libre = preload("res://scripts/libre.gd")
 const VM = preload("res://scripts/vm.gd")
 const World = preload("res://scripts/world.gd")
+const Etapes = preload("res://scripts/etapes.gd")
 
 const ALL_SYNTAX := ["boucle_while", "conditions", "variables", "arithmetique", "boucle_for", "fonctions", "listes", "dictionnaires"]
 const ALL_BUILTINS := ["print", "range", "abs", "min", "max", "int", "str", "len"]
@@ -196,10 +197,32 @@ func test_gating() -> void:
 
 # ---------- 4. niveaux : la solution de référence doit gagner ----------
 
+## « tuto#3 » : l'étape 3 (comptée de 0) du niveau à étapes « tuto ».
 func load_level(id: String) -> Dictionary:
+	var k := -1
+	if id.contains("#"):
+		k = int(id.get_slice("#", 1))
+		id = id.get_slice("#", 0)
 	var txt := FileAccess.get_file_as_string("res://levels/%s.json" % id)
 	var d = JSON.parse_string(txt)
-	return d if d is Dictionary else {}
+	if not d is Dictionary:
+		return {}
+	if d.has("etapes"):
+		return Etapes.etape(d, maxi(k, 0))
+	return d
+
+
+## La liste des niveaux, chaque étape d'un niveau à étapes comptant pour un niveau.
+func niveaux_index() -> Array:
+	var out: Array = []
+	for id in JSON.parse_string(FileAccess.get_file_as_string("res://levels/index.json")):
+		var d = JSON.parse_string(FileAccess.get_file_as_string("res://levels/%s.json" % id))
+		if d is Dictionary and d.has("etapes"):
+			for k in d.etapes.size():
+				out.append("%s#%d" % [id, k])
+		else:
+			out.append(id)
+	return out
 
 
 func compile_all(level: Dictionary, sources: Dictionary) -> Dictionary:
@@ -236,8 +259,8 @@ func play(level: Dictionary, compiled: Dictionary, seed_value: int) -> World:
 
 func test_produit() -> void:
 	# scène 5 : frotter toutes les cases prend trop de temps (le magasin ouvre) : on perd
-	var lv := load_level("tuto_5")
-	var c := compile_all(lv, {"robo": "nettoyer()\nfor i in range(9):\n    deplacer(est)\n    nettoyer()\n"})
+	var lv := load_level("tuto#4")
+	var c := compile_all(lv, {"robo": "nettoyer()\nfor i in range(9):\n    deplacer(ouest)\n    nettoyer()\n"})
 	var lost := 0
 	for s in range(1, 21):
 		if play(lv, c, s).status == "defaite":
@@ -249,7 +272,7 @@ func test_produit() -> void:
 	w.tick()
 	ok(not w.robots[0].hs, "taches/case propre : pas de panne")
 	# scène 7 : un seul passage ne suffit pas pour les taches tenaces
-	var l7 := load_level("tuto_7")
+	var l7 := load_level("tuto#5")
 	var c7 := compile_all(l7, {"robo": "for i in range(9):\n    deplacer(est)\n    if sol() == \"sale\":\n        nettoyer()\n"})
 	lost = 0
 	for s in range(1, 41):
@@ -260,7 +283,7 @@ func test_produit() -> void:
 
 func test_deplacer() -> void:
 	# le robot laveur se déplace dans une direction absolue, sans orientation
-	var lv := load_level("tuto_2")
+	var lv := load_level("tuto#1")
 	var w := World.new(lv, compile_all(lv, {"robo": "deplacer(est)\ndeplacer(ouest)\ndeplacer(est)\nnettoyer()\n"}), 1)
 	var g := 0
 	while w.status == "en_cours" and g < 100:
@@ -283,13 +306,13 @@ func test_deplacer() -> void:
 	ok(rz.ok, "acquis/aller fournie par le jeu", str(rz.get("msg", "")))
 	var rdef := Interp.compile_robot(lcam, lcam.robots[2], "def aller(i, j):\n    pass\n")
 	ok(not rdef.ok and String(rdef.msg).contains("boîte à outils") and int(rdef.line) == int(rdef.nlib) + 1, "acquis/réécrire aller est refusé", str(rdef))
-	var t3 := load_level("tuto_3")
+	var t3 := load_level("tuto#2")
 	ok(Interp.chars_used(t3.solutions.robo) <= int(t3.memoire), "deplacer/tuto 3 : la solution tient dans la mémoire", str(Interp.chars_used(t3.solutions.robo)))
 
 
 func test_pas_de_bousculade() -> void:
 	# les clients ne se marchent pas dessus (dans le magasin) : on attend que la case se libère
-	var lv := load_level("tuto_8")
+	var lv := load_level("tuto#6")
 	var c := compile_all(lv, lv.solutions)
 	var ov := 0
 	for sd in range(1, 6):
@@ -309,7 +332,7 @@ func test_pas_de_bousculade() -> void:
 
 func test_tenues() -> void:
 	# tous les personnages sont différents, et ce sont les mêmes à chaque essai
-	for id in ["tuto_8", "debug_magasin"]:
+	for id in ["tuto#6", "debug_magasin"]:
 		var lv := load_level(id)
 		var c := compile_all(lv, lv.solutions)
 		var w1 := World.new(lv, c, 1)
@@ -332,7 +355,7 @@ func test_tenues() -> void:
 
 func test_fin_journee() -> void:
 	# la journée ne finit que quand le dernier client est sorti
-	var lv := load_level("tuto_8")
+	var lv := load_level("tuto#6")
 	var c := compile_all(lv, lv.solutions)
 	var restes := 0
 	for sd in range(1, 11):
@@ -385,7 +408,7 @@ func test_caisses() -> void:
 
 
 func test_levels() -> void:
-	var index: Array = JSON.parse_string(FileAccess.get_file_as_string("res://levels/index.json"))
+	var index: Array = niveaux_index()
 	# les anciens niveaux de l'entrepôt restent testés (le moteur les fait toujours tourner)
 	for i in range(1, 7):
 		index.append("entrepot/tuto_%d" % i)
@@ -901,7 +924,7 @@ func test_drive() -> void:
 
 ## (Phase de test) Chaque niveau a une mauvaise réponse typique, qui compile et perd (sur sa journée).
 func test_mauvaises() -> void:
-	var idx: Array = JSON.parse_string(FileAccess.get_file_as_string("res://levels/index.json"))
+	var idx: Array = niveaux_index()
 	for id in idx:
 		var lv := load_level(id)
 		if lv.get("debug", false) or not lv.has("solutions"):

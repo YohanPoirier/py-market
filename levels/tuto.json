@@ -1,0 +1,435 @@
+{
+ "id": "tuto",
+ "etiquette": "Tutoriel",
+ "titre": "Tutoriel",
+ "theme": "magasin",
+ "reflexion": 200,
+ "panne_defaite": true,
+ "plan": [
+  "################",
+  "#GGGGGGGGGGGGGG#",
+  "#,,,,,,,,,,,,,,#",
+  "#,,RRRRRRRRRR,,#",
+  "#,,..........,,#",
+  "#,,RRRRRRRRRR,,#",
+  "#,,,,,,,,,,,,,,#",
+  "#,,KKKKKKKK,,,,#",
+  "#,,,,,,,,,,,,,,#",
+  "#,,KKKKKKKK,,,,#",
+  "#,,,,,,,,,,,,,,#",
+  "#O##############"
+ ],
+ "robots": [
+  {
+   "id": "robo",
+   "nom": "Robo",
+   "depart": [
+    3,
+    4
+   ],
+   "orientation": "est"
+  }
+ ],
+ "code_initial": "# Écris ton programme ici\n",
+ "etapes": [
+  {
+   "titre": "6 h : la confiture",
+   "heures": [
+    6.0,
+    6.08
+   ],
+   "duree": 10,
+   "objectif": "propre",
+   "taches": {
+    "cases": [
+     [
+      3,
+      4
+     ]
+    ],
+    "sorte": "confiture"
+   },
+   "api": [
+    "nettoyer"
+   ],
+   "syntaxe": [],
+   "builtins": [],
+   "depart": [
+    3,
+    4
+   ],
+   "orientation": "est",
+   "employe": {
+    "pos": [
+     4,
+     4
+    ],
+    "bulle": "Oups ! La confiture…",
+    "face": -1
+   },
+   "enonce": "Il est 6 h. Le magasin ouvre à 8 h, et Otto essaie son tout premier robot nettoyeur, Robo. Marcel, l'employé de nuit, finit sa mise en rayon… et laisse tomber un pot de confiture, juste sous Robo.\n\nUn robot ne fait que ce que dit son programme. Écris nettoyer() dans l'éditeur (clique sur Robo pour l'ouvrir), puis lance.",
+   "solutions": {
+    "robo": "nettoyer()\n"
+   },
+   "test_mauvaise": {
+    "note": "Le programme est vide (rien qu'un commentaire) : le robot ne fait rien, la tache reste.",
+    "robots": {
+     "robo": "# le robot attend sans rien faire\n"
+    }
+   }
+  },
+  {
+   "titre": "6 h 05 : le jus d'orange",
+   "heures": [
+    6.08,
+    6.17
+   ],
+   "duree": 12,
+   "objectif": "propre",
+   "taches": {
+    "cases": [
+     [
+      4,
+      4
+     ]
+    ],
+    "sorte": "jus"
+   },
+   "api": [
+    "deplacer",
+    "nettoyer"
+   ],
+   "syntaxe": [],
+   "builtins": [],
+   "depart": [
+    3,
+    4
+   ],
+   "orientation": "est",
+   "employe": {
+    "pos": [
+     5,
+     4
+    ],
+    "bulle": "Aïe, mon jus d'orange !",
+    "face": -1
+   },
+   "enonce": "Marcel avance d'une case… et renverse son jus d'orange, juste à droite de Robo. Sur le plan, le nord est en haut, le sud en bas, l'est à droite et l'ouest à gauche.\n\ndeplacer(est) déplace le robot d'une case vers l'est (on peut aussi écrire nord, sud ou ouest) ; nettoyer() nettoie la case où il se trouve.\n\nLes instructions s'exécutent dans l'ordre, une ligne après l'autre.",
+   "solutions": {
+    "robo": "deplacer(est)\nnettoyer()\n"
+   },
+   "test_mauvaise": {
+    "note": "Les deux lignes dans le mauvais ordre : le robot nettoie avant d'avancer.",
+    "robots": {
+     "robo": "nettoyer()\ndeplacer(est)\n"
+    }
+   }
+  },
+  {
+   "titre": "6 h 15 : le lait",
+   "heures": [
+    6.17,
+    6.33
+   ],
+   "duree": 20,
+   "objectif": "propre",
+   "memoire": 160,
+   "taches": {
+    "cases": [
+     [
+      5,
+      4
+     ],
+     [
+      6,
+      4
+     ],
+     [
+      7,
+      4
+     ]
+    ],
+    "sorte": "lait"
+   },
+   "api": [
+    "deplacer",
+    "nettoyer"
+   ],
+   "syntaxe": [],
+   "builtins": [],
+   "depart": [
+    4,
+    4
+   ],
+   "orientation": "est",
+   "employe": {
+    "pos": [
+     8,
+     4
+    ],
+    "bulle": "Ma brique de lait fuit…",
+    "face": -1
+   },
+   "enonce": "Marcel pousse son chariot dans l'allée, et sa brique de lait fuit : trois cases sont sales, juste à l'est de Robo. Il faut se déplacer et nettoyer à chaque case.\n\nAttention : la mémoire du robot est limitée (regarde le compteur sous l'éditeur).",
+   "solutions": {
+    "robo": "deplacer(est)\nnettoyer()\ndeplacer(est)\nnettoyer()\ndeplacer(est)\nnettoyer()\n"
+   },
+   "test_mauvaise": {
+    "note": "Une tache oubliée : deux pas au lieu de trois.",
+    "robots": {
+     "robo": "deplacer(est)\nnettoyer()\ndeplacer(est)\nnettoyer()\n"
+    }
+   }
+  },
+  {
+   "titre": "6 h 30 : la boucle for",
+   "heures": [
+    6.33,
+    6.5
+   ],
+   "duree": 25,
+   "objectif": "propre",
+   "memoire": 70,
+   "taches": {
+    "cases": [
+     [
+      8,
+      4
+     ],
+     [
+      9,
+      4
+     ],
+     [
+      10,
+      4
+     ],
+     [
+      11,
+      4
+     ],
+     [
+      12,
+      4
+     ]
+    ],
+    "sorte": "lait"
+   },
+   "api": [
+    "deplacer",
+    "nettoyer"
+   ],
+   "syntaxe": [
+    "boucle_for"
+   ],
+   "builtins": [
+    "range"
+   ],
+   "depart": [
+    7,
+    4
+   ],
+   "orientation": "est",
+   "employe": {
+    "pos": [
+     13,
+     4
+    ],
+    "bulle": "Encore du lait partout !",
+    "face": -1
+   },
+   "enonce": "Le lait a coulé jusqu'au bout de l'allée : cinq cases de plus. Et Robo n'a presque plus de mémoire : impossible de tout écrire ligne par ligne.\n\nPython sait répéter un bloc d'instructions :\n\nfor i in range(3):\n    deplacer(est)\n\nrépète 3 fois les lignes décalées vers la droite.",
+   "solutions": {
+    "robo": "for i in range(5):\n    deplacer(est)\n    nettoyer()\n"
+   },
+   "test_mauvaise": {
+    "note": "Un tour de boucle de moins : range(4) au lieu de range(5).",
+    "robots": {
+     "robo": "for i in range(4):\n    deplacer(est)\n    nettoyer()\n"
+    }
+   }
+  },
+  {
+   "titre": "7 h : le carton percé",
+   "heures": [
+    6.5,
+    7.0
+   ],
+   "duree": 15,
+   "objectif": "propre",
+   "taches": {
+    "cases": [
+     [
+      3,
+      4
+     ]
+    ],
+    "alea": [
+     3,
+     [
+      4,
+      4
+     ],
+     [
+      11,
+      4
+     ]
+    ]
+   },
+   "api": [
+    "deplacer",
+    "nettoyer",
+    "sol"
+   ],
+   "syntaxe": [
+    "conditions",
+    "boucle_for"
+   ],
+   "builtins": [
+    "range"
+   ],
+   "depart": [
+    12,
+    4
+   ],
+   "orientation": "ouest",
+   "employe": {
+    "pos": [
+     2,
+     4
+    ],
+    "bulle": "Mon carton est percé…",
+    "face": 1
+   },
+   "enonce": "Marcel repart vers l'entrée avec un carton percé : il a semé des produits ici et là dans l'allée. Les taches ne se voient qu'au lancement, et changent à chaque essai.\n\nRobo est au bout de l'allée : il doit revenir vers l'ouest. Le magasin ouvre bientôt : pas le temps de frotter toutes les cases. Il ne doit nettoyer que là où c'est sale.\n\nsol() répond \"sale\" ou \"propre\". Pour n'agir que si c'est sale :\n\nif sol() == \"sale\":\n    nettoyer()",
+   "solutions": {
+    "robo": "for i in range(9):\n    deplacer(ouest)\n    if sol() == \"sale\":\n        nettoyer()\n"
+   },
+   "test_mauvaise": {
+    "note": "Le robot regarde le sol avant d'avancer : la dernière case n'est jamais regardée.",
+    "robots": {
+     "robo": "for i in range(9):\n    if sol() == \"sale\":\n        nettoyer()\n    deplacer(ouest)\n"
+    }
+   }
+  },
+  {
+   "titre": "7 h 30 : le soda",
+   "heures": [
+    7.0,
+    7.5
+   ],
+   "duree": 26,
+   "objectif": "propre",
+   "taches": {
+    "cases": [
+     [
+      12,
+      4
+     ]
+    ],
+    "alea": [
+     3,
+     [
+      4,
+      4
+     ],
+     [
+      11,
+      4
+     ]
+    ],
+    "tenacite": [
+     1,
+     3
+    ],
+    "sorte": "soda"
+   },
+   "api": [
+    "deplacer",
+    "nettoyer",
+    "sol"
+   ],
+   "syntaxe": [
+    "boucle_while",
+    "conditions",
+    "boucle_for"
+   ],
+   "builtins": [
+    "range"
+   ],
+   "depart": [
+    3,
+    4
+   ],
+   "orientation": "est",
+   "employe": {
+    "pos": [
+     13,
+     4
+    ],
+    "bulle": "Du soda collant… désolé !",
+    "face": -1
+   },
+   "enonce": "Dernière bêtise de Marcel avant de rentrer : il a renversé du soda. Ces taches-là sont tenaces : il faut parfois frotter deux ou trois fois la même case avant qu'elle soit propre.\n\nPas le temps de frotter chaque case trois fois : le robot doit frotter tant que c'est sale. Une boucle while répète tant qu'une condition est vraie :\n\nwhile sol() == \"sale\":\n    nettoyer()",
+   "solutions": {
+    "robo": "for i in range(9):\n    deplacer(est)\n    while sol() == \"sale\":\n        nettoyer()\n"
+   },
+   "test_mauvaise": {
+    "note": "« if » au lieu de « while » : un seul coup de brosse par tache tenace.",
+    "robots": {
+     "robo": "for i in range(9):\n    deplacer(est)\n    if sol() == \"sale\":\n        nettoyer()\n"
+    }
+   }
+  },
+  {
+   "titre": "8 h : l'ouverture",
+   "heures": [
+    8.0,
+    20.0
+   ],
+   "duree": 380,
+   "objectif": "tenir",
+   "mecontentement_max": 6,
+   "clients": {
+    "nombre": 10,
+    "apparition": [
+     4,
+     12
+    ],
+    "ecart": 24,
+    "periode": 3,
+    "renverse": 0.7,
+    "pause": 0.15,
+    "sens_unique": true
+   },
+   "api": [
+    "deplacer",
+    "nettoyer",
+    "sol"
+   ],
+   "syntaxe": [
+    "boucle_while",
+    "conditions",
+    "boucle_for"
+   ],
+   "builtins": [
+    "range"
+   ],
+   "depart": [
+    12,
+    4
+   ],
+   "orientation": "ouest",
+   "enonce": "8 h : Marcel est rentré chez lui, le magasin ouvre. Les clients entrent, parcourent l'allée, passent en caisse et ressortent. Certains renversent des choses en route. Chaque fois qu'un client marche sur une tache, il est mécontent (voir la jauge en haut) : à 6, Otto arrête l'expérience.\n\nRobo doit patrouiller sans fin d'un bout à l'autre de l'allée : vers l'ouest, puis vers l'est, puis de nouveau vers l'ouest… L'allée fait 10 cases. Une boucle while True ne s'arrête jamais.",
+   "solutions": {
+    "robo": "while True:\n    for i in range(9):\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(ouest)\n    for i in range(9):\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(est)\n"
+   },
+   "test_mauvaise": {
+    "note": "Un seul aller-retour : il manque le while True, et les taches suivantes restent.",
+    "robots": {
+     "robo": "for i in range(9):\n    if sol() == \"sale\":\n        nettoyer()\n    deplacer(ouest)\nfor i in range(9):\n    if sol() == \"sale\":\n        nettoyer()\n    deplacer(est)\n"
+    }
+   }
+  }
+ ]
+}

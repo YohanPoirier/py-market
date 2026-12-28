@@ -789,7 +789,8 @@ func _init_store() -> void:
 	var tcfg: Dictionary = level.get("taches", {})
 	for c in tcfg.get("cases", []):
 		var p := Vector2i(int(c[0]), int(c[1]))
-		_add_stain(p, STAIN_KINDS[rng.randi_range(0, STAIN_KINDS.size() - 1)], tcfg.get("tenacite", 1))
+		var sorte: String = STAIN_KINDS[rng.randi_range(0, STAIN_KINDS.size() - 1)]
+		_add_stain(p, String(tcfg.get("sorte", sorte)), tcfg.get("tenacite", 1))
 	if tcfg.has("alea"):
 		var a: Array = tcfg["alea"]  # [nombre, coin, coin] ou [nombre] : n'importe où sur le sol
 		var pool: Array = []
@@ -811,7 +812,7 @@ func _init_store() -> void:
 			picks.append(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
 		if not level.get("apercu", false):  # aperçu avant le lancement : le sol a l'air propre
 			for p in picks:
-				_add_stain(p, STAIN_KINDS[rng.randi_range(0, STAIN_KINDS.size() - 1)], tcfg.get("tenacite", 1))
+				_add_stain(p, String(tcfg.get("sorte", STAIN_KINDS[rng.randi_range(0, STAIN_KINDS.size() - 1)])), tcfg.get("tenacite", 1))
 	# chutes pendant la journée dans une zone : "chutes": {"zone": [[x0, y0], [x1, y1]], "nombre",
 	# "debut", "fin" (ticks), "delai_max" (au-delà, une tache qui traîne fait perdre)}
 	if level.has("vigie"):

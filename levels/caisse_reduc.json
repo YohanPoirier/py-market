@@ -48,11 +48,11 @@
    "id": "robo",
    "nom": "Robo",
    "depart": [
-    3,
+    12,
     4
    ],
-   "orientation": "est",
-   "fige": "tuto_8"
+   "orientation": "ouest",
+   "fige": "tuto"
   },
   {
    "id": "bip",
@@ -93,7 +93,7 @@
  ],
  "code_initial": "",
  "solutions": {
-  "robo": "while True:\n    while regarder(nord) == \"mur\":\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(est)\n    deplacer(ouest)\n    while regarder(nord) == \"mur\":\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(ouest)\n    deplacer(est)\n",
+  "robo": "while True:\n    for i in range(9):\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(ouest)\n    for i in range(9):\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(est)\n",
   "bip": "while True:\n    if scan_termine():\n        prix = liste_prix()\n        total = 0\n        m = prix[0]\n        for p in prix:\n            total += p\n            if p < m:\n                m = p\n        encaisser(total - m // 2)\n    else:\n        attendre(1)\n"
  },
  "test_mauvaise": {

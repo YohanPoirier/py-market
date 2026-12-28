@@ -6,12 +6,19 @@ func _init() -> void:
 	root.add_child(main)
 	await process_frame
 	var fails := 0
-	var L1 := _idx(main, "tuto_5")
-	var L2 := _idx(main, "tuto_8")
+	var L1 := _idx(main, "tuto")
+	var L2 := _idx(main, "tuto")
+	var jeux: Array = []  # [niveau, étape] : chaque étape du tuto compte pour un niveau
 	for i in main.levels.size():
+		for k in int(main.levels[i].get("nb_etapes", 1)):
+			jeux.append([i, k])
+	for ik in jeux:
+		var i: int = ik[0]
 		if main.levels[i].get("debug", false):
 			continue
 		main.unlock_all = true
+		if main.levels[i].has("nb_etapes"):
+			main._aller_etape(i, ik[1])
 		main._select_level(i)
 		await process_frame
 		if main.modal_kind != "scenario":
@@ -36,7 +43,7 @@ func _init() -> void:
 			guard += 1
 		await process_frame
 		var st: String = main.world.status
-		print("%s : %s (%s)" % [main.levels[i].id, st, main.world.message])
+		print("%s %s : %s (%s)" % [main.levels[i].id, main.levels[i].get("etape", ""), st, main.world.message])
 		if main.modal_kind != "resultat":
 			print("ÉCHEC : la fenêtre de résultat devrait s'ouvrir en fin de partie")
 			fails += 1
@@ -53,6 +60,7 @@ func _init() -> void:
 			fails += 1
 	# anciennes attaques : numérotées 1, 2, 3 ; rejouer l'attaque 1 donne la même chose, sans valider
 	main.attacks.clear()
+	main._aller_etape(L2, 6)
 	main._select_level(L2)
 	main._close_modal()
 	main.editors["robo"].text = main.levels[L2].solutions["robo"]
@@ -75,6 +83,7 @@ func _init() -> void:
 		fails += 1
 	# un rejeu ne valide pas le niveau
 	main.unlocked = L2 + 1
+	main._aller_etape(L2, 6)
 	main._select_level(L2)
 	main._close_modal()
 	main.editors["robo"].text = main.levels[L2].solutions["robo"]
@@ -129,6 +138,7 @@ func _init() -> void:
 		print("ÉCHEC : une erreur n'ouvre ni l'éditeur ni les sorties (seulement la pastille)")
 		fails += 1
 	# print : n'ouvre pas les sorties, seule la pastille compte
+	main._aller_etape(L1, 4)
 	main._select_level(L1)
 	main._close_modal()
 	main.editors["robo"].text = "while True:\n    print(1)\n    deplacer(est)\n"
