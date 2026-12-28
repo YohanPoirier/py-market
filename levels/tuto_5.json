@@ -1,6 +1,6 @@
 {
  "id": "tuto_5",
- "etiquette": "Tuto 5/8",
+ "etiquette": "Tuto 5/7",
  "titre": "Regarder par terre",
  "enonce": "Quelques taches au hasard dans l'allée : elles ne seront visibles qu'au lancement, et changent à chaque essai.\n\nLe magasin ouvre à 8 h : le robot n'a pas le temps de frotter toutes les cases. Il ne doit nettoyer que là où c'est sale.\n\nsol() répond \"sale\" ou \"propre\". Pour n'agir que si c'est sale :\n\nif sol() == \"sale\":\n    nettoyer()",
  "theme": "magasin",

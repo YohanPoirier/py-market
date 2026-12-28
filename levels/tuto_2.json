@@ -1,6 +1,6 @@
 {
  "id": "tuto_2",
- "etiquette": "Tuto 2/8",
+ "etiquette": "Tuto 2/7",
  "titre": "Un pas vers l’est",
  "enonce": "Cette fois, la tache est sur la case juste à droite du robot. Sur le plan, le nord est en haut, le sud en bas, l'est à droite et l'ouest à gauche.\n\ndeplacer(est) déplace le robot d'une case vers l'est (on peut aussi écrire nord, sud ou ouest) ; nettoyer() nettoie la case où il se trouve.\n\nLes instructions s'exécutent dans l'ordre, une ligne après l'autre.",
  "theme": "magasin",

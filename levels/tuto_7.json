@@ -1,8 +1,8 @@
 {
  "id": "tuto_7",
- "etiquette": "Tuto 7/8",
+ "etiquette": "Tuto 6/7",
  "titre": "Taches tenaces",
- "enonce": "Hier soir, on a renversé de la confiture et du soda : certaines taches sont tenaces. Il faut parfois frotter deux ou trois fois la même case avant qu'elle soit propre (la tache pâlit à chaque passage).\n\nLe magasin ouvre à 8 h : pas le temps de frotter chaque case trois fois. Le robot doit frotter tant que c'est sale :\n\nwhile sol() == \"sale\":\n    nettoyer()",
+ "enonce": "Hier soir, on a renversé de la confiture et du soda : certaines taches sont tenaces. Il faut parfois frotter deux ou trois fois la même case avant qu'elle soit propre.\n\nLe magasin ouvre à 8 h : pas le temps de frotter chaque case trois fois. Le robot doit frotter tant que c'est sale. Une boucle while répète tant qu'une condition est vraie :\n\nwhile sol() == \"sale\":\n    nettoyer()",
  "theme": "magasin",
  "reflexion": 200,
  "panne_defaite": true,
