@@ -24,6 +24,7 @@ var error: Dictionary = {}
 var host = null
 var builtins: Array = []
 var api: Array = []  # fonctions du robot autorisées dans ce niveau (les autres : NameError à l'exécution)
+var communes: Array = []  # fonctions qui viennent de l'onglet « Fonctions communes »
 var printed: Array = []
 var thinking := false  # vrai si, ce tick, la réflexion a pris le pas sur une action
 var budget := 200  # seuil de réflexion gratuite (instructions par tick), fixé par le niveau
@@ -265,6 +266,8 @@ func step() -> void:
 				fit.k += 1
 		elif op == Comp.DEF:
 			funcs[ins[1]] = ins[2]
+			if ins[2].get("commune", false) and not communes.has(ins[1]):
+				communes.append(ins[1])
 		elif op == Comp.RET:
 			var rv = stack.pop_back()
 			var fr: Dictionary = frames.pop_back()
@@ -284,7 +287,7 @@ func step() -> void:
 				if frames.size() >= MAX_DEPTH:
 					_fail("RecursionError : trop d'appels de fonctions imbriqués (une fonction qui s'appelle elle-même sans fin ?).")
 					return
-				frames.push_back({"pc": pc, "vars": vars, "sp": stack.size()})
+				frames.push_back({"pc": pc, "vars": vars, "sp": stack.size(), "fn": ins[1]})
 				var loc := {}
 				for k in f.params.size():
 					loc[f.params[k]] = args2[k]
@@ -394,6 +397,31 @@ func _make_range(args: Array):
 	return {"cur": start, "stop": stop, "step": step}
 
 
+## Une fonction du matériel que ce robot n'a pas. Si l'appel vient d'une fonction commune, on le dit :
+## la fonction commune n'apporte pas le matériel avec elle.
+func _absente_msg(name: String) -> String:
+	var nom_robot := "ce robot"
+	if robot_ref is Dictionary and robot_ref.has("nom"):
+		nom_robot = String(robot_ref.nom)
+	var dehors := ""
+	var dedans := ""
+	for fr in frames:
+		if communes.has(String(fr.get("fn", ""))):
+			if dehors == "":
+				dehors = String(fr.fn)
+			dedans = String(fr.fn)
+	if dehors != "":
+		var chez := "" if dedans == dehors else " (dans « %s »)" % dedans
+		return "NameError : %s ne peut pas se servir de la fonction commune « %s » : elle utilise %s()%s, que %s n'a pas." % [
+			nom_robot, dehors, name, chez, nom_robot]
+	var retire: Dictionary = {}
+	if host != null and "level" in host:
+		retire = host.level.get("retire", {})
+	if retire.has(name):
+		return "NameError : %s" % String(retire[name])
+	return "NameError : la fonction « %s » n'est pas disponible dans cette mission." % name
+
+
 ## Retourne {"value", "cost"} ou null en cas d'erreur (l'erreur est alors enregistrée).
 func _call(name: String, args: Array):
 	if builtins.has(name):
@@ -403,7 +431,7 @@ func _call(name: String, args: Array):
 			return null
 		return {"value": v, "cost": 0}
 	if host != null and host.has_api(name) and not api.has(name):
-		_fail("NameError : la fonction « %s » n'est pas disponible dans cette mission." % name)
+		_fail(_absente_msg(name))
 		return null
 	if host != null and host.has_api(name):
 		var r = host.call_api(name, args, robot_ref)

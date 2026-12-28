@@ -27,6 +27,8 @@ func _init() -> void:
 		for sp in main.levels[i].robots:  # tous les robots que le joueur programme dans ce niveau
 			if not main.fixed.get(sp.id, false):
 				main.editors[sp.id].text = main.levels[i].solutions[sp.id]
+		if main.editors.has("communes"):  # et les fonctions communes
+			main.editors["communes"].text = String(main.levels[i].get("solution_communes", ""))
 		main._on_run()
 		var guard := 0
 		while main.running and guard < 9000:

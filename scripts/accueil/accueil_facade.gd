@@ -78,7 +78,7 @@ func refresh(save_exists: bool) -> void:
 
 
 func _build_menu() -> void:
-	_menu = [["Nouvelle partie", "new", true], ["Continuer", "load", has_save], ["Choisir un niveau", "level", true]]
+	_menu = [["Nouvelle partie", "new", true], ["Continuer", "load", has_save], ["Choisir un niveau", "level", true], ["Mode libre", "libre", true]]
 	if not OS.has_feature("web"):
 		_menu.append(["Quitter", "quit", true])
 
@@ -127,6 +127,7 @@ func _tick(_delta: float) -> void:
 				"new": new_game.emit()
 				"load": load_game.emit()
 				"level": choose_level.emit()
+				"libre": free_mode.emit()
 				"quit": quit_game.emit()
 	# voitures
 	if _cars.is_empty() or (t > float(_cars[-1].t0) + 7.5 and _cars.size() < 3):

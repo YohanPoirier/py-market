@@ -31,6 +31,7 @@ const API_ARITY := {
 	"capteurs": 0, "moteurs": 2, "arrivee": 0, "livrer": 0,
 	"a_rendre": 0, "rendre": 1,
 	"appel": 0, "position": 0, "cout": 1, "aller": 1, "servir": 0,
+	"scanner": 1,
 }
 
 const API_DOC := {
@@ -63,6 +64,7 @@ const API_DOC := {
 	"cout": "cout(case) : le temps (en secondes) pour entrer dans cette case : 1 quand la voie est libre, plus dans la foule (instantané)",
 	"aller": "aller(case) : va dans une case voisine (au nord, au sud, à l'est ou à l'ouest) ; 1 seconde, plus quand il y a du monde",
 	"servir": "servir() : sert le client du stand, quand le robot est derrière ce stand (3 secondes)",
+	"scanner": "scanner(case) : la caméra regarde la case (ligne, colonne) et renvoie \"mur\" (un mur, un rayon, un stand, la caisse) ou le temps pour y entrer, en secondes : 1 quand la voie est libre, 2, 5 ou 9 dans la foule (instantané)",
 	"sorties": "sorties() : la liste des sorties du magasin, sous forme de cases (ligne, colonne) (instantané)",
 	"voisins": "voisins(case) : la liste des cases (ligne, colonne) du sol voisines de case, au nord, à l'est, au sud et à l'ouest ; les rayons, les murs, les caisses et les stands n'y sont pas (instantané)",
 	"fleche": "fleche(case, vers) : allume sur la case (ligne, colonne) une flèche au sol qui pointe vers vers : une direction (nord, sud, est, ouest) ou la case voisine visée (instantané)",
@@ -141,6 +143,8 @@ const BORNE_PRISE := 2  # le temps de ramasser sa monnaie (ticks)
 var stands: Array = []  # {nom, vitrine: [Vector2i], service (où se tient Hop), devant (le client), client, appel_t, servi_t}
 var foule_zones: Array = []  # programme de la journée : {cases: [Vector2i], t0, t1}
 var foule: Dictionary = {}  # case -> coût, pour les attroupements en cours
+var partage: Dictionary = {}  # variables partagées par tous les robots (clé « partage » du niveau) : nom -> dictionnaire
+var scan_t: Dictionary = {}  # case -> dernier tick où la caméra l'a scannée (pour le dessin)
 const STAND_SERVICE := 3  # le temps de servir (ticks)
 var stands_servis := 0  # clients servis aux stands (objectif du niveau : « servis_min »)
 var fresh_t: Dictionary = {}  # cageot -> tick où le drone l'a remplacé (des produits tout frais ne pourrissent pas tout de suite)
@@ -157,6 +161,9 @@ var store := false
 var stains: Dictionary = {}  # taches au sol : case -> sorte (lait, jus, soda, confiture, boue)
 var clients: Array = []  # clients qui traversent le magasin
 var mecontentement := 0  # +1 chaque fois qu'un client marche sur une case sale
+var recette := 0  # (mode libre) ce que les clients ont payé dans la journée, en ₽
+var clients_venus := 0
+var clients_servis := 0
 var mec_max := 0  # on perd quand le mécontentement atteint ce seuil (0 = pas de jauge)
 var stains_cleaned := 0
 var stain_hp: Dictionary = {}  # passages de nettoyage encore nécessaires pour chaque tache
@@ -285,6 +292,9 @@ func _init(p_level: Dictionary, codes: Dictionary, p_seed: int) -> void:
 			"pwf": Vector2i(rx, 0), "pwt": Vector2i(rx, 0), "pws": 0,
 		})
 	var specs: Array = level.get("robots", [{"id": "robot", "nom": "Robot", "depart": 0}])
+	partage = {}
+	for nom in level.get("partage", {}):  # le même dictionnaire Python pour tous les robots
+		partage[nom] = PyOps.PyDict.new({})
 	for spec in specs:
 		var dep = spec.get("depart", 0)
 		var start: int
@@ -302,6 +312,8 @@ func _init(p_level: Dictionary, codes: Dictionary, p_seed: int) -> void:
 		vm.robot_ref = rb
 		vm.budget = int(spec.get("reflexion", level.get("reflexion", 200)))  # (une machine peut réfléchir plus lentement)
 		vm.api = spec.get("api", level.get("api", []))  # un robot peut avoir son propre matériel
+		for nom in partage:
+			vm.vars[nom] = partage[nom]
 		rb["camera"] = spec.get("camera", false)
 		rb["caissier"] = spec.get("caissier", false)
 		rb["drone"] = spec.get("drone", false)
@@ -842,6 +854,7 @@ func _init_store() -> void:
 	row_keys.sort()
 	if doors_in.is_empty() or row_keys.is_empty():
 		n = 0
+	clients_venus = n
 	# les caisses : chacune a sa file d'attente et au plus un client en train de passer. Le couloir
 	# d'entrée (dans l'axe de la porte, sur 3 cases) reste libre ; la zone des caisses (bouts de
 	# tapis, places devant les caissiers, places des files) est interdite à ceux qui arrivent.
@@ -920,8 +933,8 @@ func _init_store() -> void:
 			"salis": {}, "fache_until": 0,
 			# apparence tirée à part (même niveau → mêmes clients à chaque essai) : ceux qui font la queue
 			# avant l'ouverture ne changent pas au lancement
-			"cart": (hash(String(level.get("id", "")) + "c%d" % i) % 10) < 6,
-			"look": hash(String(level.get("id", "")) + "l%d" % i) % 100,
+			"cart": (hash(String(level.get("apparence", level.get("id", ""))) + "c%d" % i) % 10) < 6,
+			"look": hash(String(level.get("apparence", level.get("id", ""))) + "l%d" % i) % 100,
 		})
 	# figurants (niveaux de test) : ils font des allers-retours sur un parcours donné, sans courses
 	var figs: Array = level.get("figurants", [])
@@ -1350,22 +1363,28 @@ func _init_stands() -> void:
 ## Les cases de foule à ce tick (et ce qu'il en coûte d'y entrer) : le cœur de l'attroupement, puis
 ## des anneaux de moins en moins serrés autour (« anneaux » : le coût du cœur, puis de chaque anneau).
 func _maj_foule() -> void:
-	foule = {}
+	foule = _foule_a(tick_n)
+
+
+## La foule au tick t (case -> coût), d'après le calendrier des attroupements.
+func _foule_a(t: int) -> Dictionary:
+	var f := {}
 	var cfg: Dictionary = level.get("foules", {})
 	var an: Array = cfg.get("anneaux", [int(cfg.get("cout", 8))])
 	for z in foule_zones:
-		if int(z.t0) <= tick_n and tick_n < int(z.t1):
+		if int(z.t0) <= t and t < int(z.t1):
 			for c in z.cases:
-				foule[c] = int(an[0])
-	var front: Array = foule.keys()
+				f[c] = int(an[0])
+	var front: Array = f.keys()
 	for r in range(1, an.size()):
 		var nxt: Array = []
 		for c in front:
 			for d in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
-				if _evac_sol(c + d) and not foule.has(c + d):
-					foule[c + d] = int(an[r])
+				if _evac_sol(c + d) and not f.has(c + d):
+					f[c + d] = int(an[r])
 					nxt.append(c + d)
 		front = nxt
+	return f
 
 
 ## Temps pour entrer dans la case c (en ticks) : 1 dans les grandes allées, un peu plus entre les
@@ -1395,11 +1414,22 @@ func _juger_trajet(rb: Dictionary, st: Dictionary) -> void:
 			bouge = true
 	# on juge le chemin choisi avec la foule du départ (même si elle a bougé ensuite) ; s'il a bougé et
 	# que Hop est quand même arrivé à temps (il a changé de route en chemin), rien à redire
-	var prevu := 0
-	for i in range(1, tr.cases.size()):
-		var c: Vector2i = tr.cases[i]
-		prevu += int(tr.foule0[c]) if tr.foule0.has(c) else (int(level.get("foules", {}).get("cout_rayons", 1)) if cells.get(c, "") == "couloir" else 1)
+	var prevu := _temps_chemin(tr.cases, tr.foule0)
 	var lent := prevu > opt + marge and not (bouge and int(tr.temps) <= opt + marge)
+	var retard := int(cfg.get("retard", 0))
+	if lent and retard > 0:
+		# Hop voit la foule par la caméra : si un attroupement venait de bouger au départ, il pouvait ne pas
+		# encore le savoir. Son chemin est bon s'il était le meilleur avec la foule de quelques secondes avant.
+		var t_avant := int(tr.t0) - retard
+		var recent := false
+		for z in foule_zones:
+			if (int(z.t0) > t_avant and int(z.t0) <= int(tr.t0)) or (int(z.t1) > t_avant and int(z.t1) <= int(tr.t0)):
+				recent = true
+		if recent:
+			var f_avant := _foule_a(t_avant)
+			var opt_avant := int(_chemin_rapide(tr.depart, st.service, f_avant).temps)
+			if _temps_chemin(tr.cases, f_avant) <= opt_avant + marge:
+				lent = false
 	rb["dernier"] = {"t": tick_n, "t0": int(tr.t0), "temps": int(tr.temps), "prevu": prevu, "opt": opt, "lent": lent, "bouge": bouge, "cases": tr.cases, "chemin_opt": best.cases, "stand": st.nom}
 	if lent:
 		mecontentement += 1
@@ -1407,6 +1437,27 @@ func _juger_trajet(rb: Dictionary, st: Dictionary) -> void:
 			if int(cl.id) == int(st.client) and cl.state == "actif":
 				cl.fache_until = tick_n + 10
 		events_info.append("Par le chemin de Hop, il fallait %d s pour arriver au stand %s ; par le meilleur chemin, %d s. Le client a trouvé le temps long !" % [prevu, _stand_de(st), opt])
+
+
+## Taille du plan dessiné du niveau (lignes, colonnes), sans le trottoir ajouté dessous.
+func _plan_h() -> int:
+	return Array(level.get("plan", [])).size()
+
+
+func _plan_w() -> int:
+	var w := 0
+	for row in level.get("plan", []):
+		w = maxi(w, String(row).length())
+	return w
+
+
+## Le temps d'un chemin (liste de cases, départ compris) avec les coûts de foule f.
+func _temps_chemin(cases: Array, f: Dictionary) -> int:
+	var tot := 0
+	for i in range(1, cases.size()):
+		var c: Vector2i = cases[i]
+		tot += int(f[c]) if f.has(c) else (int(level.get("foules", {}).get("cout_rayons", 1)) if cells.get(c, "") == "couloir" else 1)
+	return tot
 
 
 ## Le chemin le plus rapide de a à b (Dijkstra), avec les coûts de foule f : {temps, cases (de a à b)}.
@@ -1711,6 +1762,9 @@ func _client_next(cl: Dictionary) -> void:
 			cl.co["billet"] = _billet_pour(cl, maxi(1, roundi(float(cl.co.prix))))
 		if level.has("caisse"):
 			_fill_basket(cl.co)
+		if not cl.co.get("robot", false):  # (la caissière ne se trompe jamais)
+			recette += _du(cl.co) if level.has("caisse") else maxi(1, roundi(float(cl.co.prix)))
+			clients_servis += 1
 		cl.face = -1
 		_pause(cl, int(ceil(CO_PLACE * n + 0.5)))
 		return
@@ -1937,7 +1991,11 @@ func call_api(name: String, args: Array, rb: Dictionary):
 					status = "defaite"
 					message = "Un client est reparti avec une déco du magasin (%s) : Otto est furieux !" % nm
 					return {"value": null, "cost": 1}
-			if int(args[0]) < du:
+			recette += maxi(0, int(args[0]))
+			clients_servis += 1
+			if int(args[0]) < du and level.get("libre", false):  # (mode libre : on perd l'argent, la journée continue)
+				events_info.append("%s a demandé %d ₽ au lieu de %d ₽ : %d ₽ de perdus." % [rb.nom, int(args[0]), du, du - int(args[0])])
+			elif int(args[0]) < du:
 				status = "defaite"
 				message = "Tu as demandé %d ₽ au lieu de %d ₽ : Otto perd de l'argent !" % [int(args[0]), du]
 			elif int(args[0]) > du:
@@ -1979,6 +2037,16 @@ func call_api(name: String, args: Array, rb: Dictionary):
 			rb.trajet.temps = int(rb.trajet.temps) + k_a
 			rb.trajet.cases.append(ca)
 			return {"value": null, "cost": k_a}
+		"scanner":
+			var cs = _evac_case(args[0])
+			if cs == null:
+				return PyOps.err("TypeError : scanner(case) attend une case (ligne, colonne), par exemple scanner((3, 5)), pas %s." % PyOps.py_str(args[0]))
+			if cs.x < 0 or cs.y < 0 or cs.y >= _plan_h() or cs.x >= _plan_w():
+				return PyOps.err("scanner((%d, %d)) : cette case est hors du magasin (lignes 0 à %d, colonnes 0 à %d)." % [cs.y, cs.x, _plan_h() - 1, _plan_w() - 1])
+			rb.look = cs
+			rb.look_t = tick_n
+			scan_t[cs] = tick_n
+			return {"value": cout_case(cs) if _evac_sol(cs) else "mur", "cost": 0}
 		"servir":
 			var here_s := Vector2i(rb.pos, rb.ry)
 			for st in stands:

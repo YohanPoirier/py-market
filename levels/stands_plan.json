@@ -1,0 +1,356 @@
+{
+ "theme": "magasin",
+ "reflexion": 200,
+ "panne_defaite": true,
+ "plan": [
+  "##################",
+  "#GGGGGGGGGGGGGGGG#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#,MMM,,,,,,,,,MMM#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#,,RRRRR,,RRRRR,,#",
+  "#,,.....,,.....,,#",
+  "#,,RRRRRRRRRRRR,,#",
+  "#,,.....,,.....,,#",
+  "#,,RRRRR,,RRRRR,,#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#,,,,,,,MMM,,,,,,#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#,,KKKKKK,,,,,,,,#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#O################"
+ ],
+ "id": "stands_plan",
+ "titre": "Le plan de la caméra",
+ "enonce": "Otto a rendu le détecteur de foule qu'il louait pour Hop. À la place, il a perché une caméra sur le grand rayon du milieu : de là-haut, elle voit tout le magasin.\n\nLes robots partagent maintenant une variable, plan : un dictionnaire, le même pour tous. Au départ, il est vide, et c'est la caméra qui le remplit. scanner(case) renvoie \"mur\" (un mur, un rayon, un stand, la caisse) ou le temps pour entrer dans la case : 1, 2, 5 ou 9 secondes. Range-le dans plan[case]. Le magasin a 16 lignes (de 0 à 15) et 18 colonnes (de 0 à 17). Les attroupements se déplacent : la caméra doit recommencer sans cesse.\n\nHop n'a plus voisins() ni cout() : écris-les toi-même, avec plan. Ta fonction aller_a du jour de dégustation marchera alors sans changement. Attention : au tout début, le plan n'est pas encore rempli.\n\nNouveau : les fonctions communes (le bouton en haut, ou l'onglet à côté du robot). Ce que tu y écris sert à tous les robots du magasin : c'est la bonne place pour voisins, cout et aller_a.",
+ "clients": {
+  "nombre": 70,
+  "apparition": [
+   2,
+   6
+  ],
+  "ecart": 7,
+  "periode": 2,
+  "renverse": 0.0,
+  "pause": 0.1,
+  "sens_unique": false
+ },
+ "duree": 360,
+ "objectif": "tenir",
+ "mecontentement_max": 3,
+ "heures": [
+  9.0,
+  13.0
+ ],
+ "stands": [
+  {
+   "nom": "boucherie",
+   "x": 2,
+   "y": 3,
+   "largeur": 3
+  },
+  {
+   "nom": "poissonnerie",
+   "x": 14,
+   "y": 3,
+   "largeur": 3
+  },
+  {
+   "nom": "fromagerie",
+   "x": 8,
+   "y": 11,
+   "largeur": 3
+  }
+ ],
+ "stands_cfg": {
+  "patience": 180,
+  "marge": 1,
+  "marge_pct": 0.0,
+  "retard": 5
+ },
+ "foules": {
+  "anneaux": [
+   9,
+   5,
+   2
+  ],
+  "en_meme_temps": 5,
+  "duree": [
+   100,
+   180
+  ],
+  "zones": [
+   [
+    [
+     8,
+     2
+    ],
+    [
+     9,
+     2
+    ]
+   ],
+   [
+    [
+     5,
+     2
+    ],
+    [
+     6,
+     2
+    ]
+   ],
+   [
+    [
+     11,
+     2
+    ],
+    [
+     12,
+     2
+    ]
+   ],
+   [
+    [
+     8,
+     4
+    ],
+    [
+     9,
+     4
+    ],
+    [
+     10,
+     4
+    ]
+   ],
+   [
+    [
+     5,
+     4
+    ],
+    [
+     6,
+     4
+    ]
+   ],
+   [
+    [
+     11,
+     4
+    ],
+    [
+     12,
+     4
+    ]
+   ],
+   [
+    [
+     8,
+     5
+    ],
+    [
+     9,
+     5
+    ]
+   ],
+   [
+    [
+     1,
+     7
+    ],
+    [
+     2,
+     7
+    ]
+   ],
+   [
+    [
+     15,
+     7
+    ],
+    [
+     16,
+     7
+    ]
+   ],
+   [
+    [
+     4,
+     10
+    ],
+    [
+     5,
+     10
+    ]
+   ],
+   [
+    [
+     11,
+     10
+    ],
+    [
+     12,
+     10
+    ]
+   ],
+   [
+    [
+     2,
+     10
+    ],
+    [
+     3,
+     10
+    ]
+   ],
+   [
+    [
+     14,
+     10
+    ],
+    [
+     15,
+     10
+    ]
+   ],
+   [
+    [
+     4,
+     6
+    ],
+    [
+     5,
+     6
+    ]
+   ],
+   [
+    [
+     11,
+     8
+    ],
+    [
+     12,
+     8
+    ]
+   ],
+   [
+    [
+     4,
+     8
+    ],
+    [
+     5,
+     8
+    ]
+   ],
+   [
+    [
+     11,
+     6
+    ],
+    [
+     12,
+     6
+    ]
+   ]
+  ]
+ },
+ "partage": {
+  "plan": "plan[(ligne, colonne)] : \"mur\" ou le temps pour entrer dans la case, tel que la caméra l'a vu ; le même dictionnaire pour tous les robots"
+ },
+ "communes": true,
+ "communes_initial": "",
+ "retire": {
+  "voisins": "Hop n'a plus voisins() : c'est la caméra qui voit le magasin. Écris toi-même la fonction voisins(case), avec plan.",
+  "cout": "Hop n'a plus cout() : c'est la caméra qui voit la foule. Écris toi-même la fonction cout(case), avec plan."
+ },
+ "robots": [
+  {
+   "id": "hop",
+   "nom": "Hop",
+   "depart": [
+    9,
+    6
+   ],
+   "orientation": "est",
+   "hop": true,
+   "reflexion": 40000,
+   "api": [
+    "appel",
+    "position",
+    "aller",
+    "servir",
+    "attendre"
+   ],
+   "code_initial": "def aller_a(case):\n    # emmène Hop jusqu'à la case, par le chemin le plus rapide\n    pass\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        aller_a(cible)\n        servir()\n",
+   "depart_de": "stands_foule"
+  },
+  {
+   "id": "cam",
+   "nom": "Caméra",
+   "depart": [
+    8,
+    7
+   ],
+   "orientation": "sud",
+   "camera": true,
+   "reflexion": 1000,
+   "api": [
+    "scanner",
+    "attendre"
+   ],
+   "code_initial": "# remplis plan : plan[case] = scanner(case)\n"
+  },
+  {
+   "id": "bip",
+   "nom": "Bip",
+   "depart": [
+    3,
+    13
+   ],
+   "orientation": "est",
+   "caissier": true,
+   "api": [
+    "scan_termine",
+    "liste_prix",
+    "encaisser",
+    "attendre"
+   ],
+   "fige": "caisse_somme"
+  }
+ ],
+ "api": [
+  "appel",
+  "position",
+  "aller",
+  "servir",
+  "attendre"
+ ],
+ "syntaxe": [
+  "boucle_while",
+  "conditions",
+  "boucle_for",
+  "variables",
+  "arithmetique",
+  "fonctions",
+  "listes",
+  "dictionnaires"
+ ],
+ "builtins": [
+  "range",
+  "len",
+  "print"
+ ],
+ "code_initial": "",
+ "solution_communes": "def voisins(case):\n    # les cases du sol autour de case, d'après le plan de la caméra\n    i, j = case\n    v = []\n    for c in [(i - 1, j), (i, j + 1), (i + 1, j), (i, j - 1)]:\n        if c in plan and plan[c] != \"mur\":\n            v.append(c)\n    return v\n\ndef cout(case):\n    # le temps pour entrer dans case, d'après le plan de la caméra\n    return plan[case]\n\ndef plus_court(depart, arrivee):\n    # Dijkstra : temps[c] est le meilleur temps connu pour aller jusqu'à c\n    temps = {depart: 0}\n    avant = {}\n    file = [depart]\n    while len(file) > 0:\n        k = 0\n        for i in range(len(file)):\n            if temps[file[i]] < temps[file[k]]:\n                k = i\n        u = file.pop(k)\n        if u == arrivee:\n            break\n        for v in voisins(u):\n            t = temps[u] + cout(v)\n            if v not in temps or t < temps[v]:\n                temps[v] = t\n                avant[v] = u\n                file.append(v)\n    chemin = []\n    c = arrivee\n    while c != depart:\n        chemin = [c] + chemin\n        c = avant[c]\n    return chemin\n\ndef aller_a(case):\n    # emmène le robot jusqu'à case, par le chemin le plus rapide\n    for c in plus_court(position(), case):\n        aller(c)\n",
+ "solutions": {
+  "hop": "# on attend que la caméra ait vu tout le magasin une première fois\nwhile len(plan) < 16 * 18:\n    attendre(1)\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        aller_a(cible)\n        servir()\n",
+  "cam": "while True:\n    for i in range(16):\n        for j in range(18):\n            plan[(i, j)] = scanner((i, j))\n",
+  "bip": "while True:\n    if scan_termine():\n        total = 0\n        for p in liste_prix():\n            total += p\n        encaisser(total)\n    else:\n        attendre(1)\n"
+ },
+ "caisse": {
+  "mode": "prix",
+  "patience": 30
+ }
+}

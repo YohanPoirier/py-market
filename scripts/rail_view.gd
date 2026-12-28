@@ -5833,6 +5833,13 @@ func _draw_marche_sol(lay: Dictionary) -> void:
 		sb.set_corner_radius_all(int(s * 0.12))
 		draw_style_box(sb, rc)
 	var T := _t_now() + 1.0
+	# le balayage de la caméra : les cases qu'elle vient de scanner s'éclairent un instant en bleu
+	for c in world.scan_t:
+		var age := T - 1.0 - float(world.scan_t[c])
+		if age >= -1.0 and age < 0.8 and world._evac_sol(c):
+			var a := 0.22 * (1.0 - clampf(age, 0.0, 0.8) / 0.8)
+			if a > 0.01:
+				draw_rect(_cell_rect(lay, lay.ox + c.x, lay.oy + c.y).grow(-s * 0.02), Color(0.40, 0.80, 1.0, a))
 	for z in world.foule_zones:
 		if float(z.t0) <= T and T < float(z.t1):
 			_draw_degustation(lay, z)

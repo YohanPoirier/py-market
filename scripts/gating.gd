@@ -20,6 +20,7 @@ var builtins: Array = []
 var errs: Array = []
 var defs: Array = []  # fonctions écrites par le joueur dans ce programme
 var connues: Array = []  # toutes les fonctions de robot du jeu (même celles d'autres niveaux)
+var partages: Array = []  # variables partagées par tous les robots : on modifie leur contenu, on ne les remplace pas
 
 
 ## Retourne une liste d'erreurs {"line", "msg"} (vide si tout est autorisé).
@@ -58,15 +59,25 @@ func _block(stmts: Array) -> void:
 		_stmt(s)
 
 
+## Une variable partagée (plan) est le même dictionnaire pour tous les robots : la remplacer, dans un
+## seul robot, casserait le partage. On peut changer ses cases, pas lui donner une autre valeur.
+func _protege(nom: String, line: int) -> void:
+	if partages.has(nom):
+		errs.append({"line": line, "msg": "« %s » est partagé par tous les robots du magasin : tu peux changer ses cases (%s[case] = ...), mais pas le remplacer, ni prendre son nom pour une autre variable." % [nom, nom]})
+
+
 func _stmt(s: Dictionary) -> void:
 	match s.k:
 		"expr":
 			_expr(s.value)
 		"assign":
 			_need("variables", "L'affectation « %s = ... »" % s.name, s.line)
+			_protege(s.name, s.line)
 			_expr(s.value)
 		"unpack":
 			_need("variables", "L'affectation « %s = ... »" % ", ".join(s.names), s.line)
+			for nm in s.names:
+				_protege(String(nm), s.line)
 			if s.has("targets"):
 				_need("listes", "La modification d'un élément « t[k] = ... »", s.line)
 				for tg in s.targets:
@@ -82,10 +93,15 @@ func _stmt(s: Dictionary) -> void:
 		"foreach":
 			_need("boucle_for", "« for »", s.line)
 			_need("listes", "« for ... in » sur une liste", s.line)
+			if s.get("var") != null:
+				_protege(String(s.var), s.line)
+			for nm in s.get("names", []):
+				_protege(String(nm), s.line)
 			_expr(s.iter)
 			_block(s.body)
 		"augassign":
 			_need("variables", "L'affectation « %s %s= ... »" % [s.name, s.op], s.line)
+			_protege(s.name, s.line)
 			_need("arithmetique", "Le calcul « %s »" % s.op, s.line)
 			_expr(s.value)
 		"if":
@@ -99,6 +115,7 @@ func _stmt(s: Dictionary) -> void:
 			_block(s.body)
 		"for":
 			_need("boucle_for", "« for »", s.line)
+			_protege(String(s.var), s.line)
 			if not builtins.has("range"):
 				errs.append({"line": s.line, "msg": "range(...) n'est pas disponible à ce niveau."})
 			for a in s.args:
@@ -106,6 +123,9 @@ func _stmt(s: Dictionary) -> void:
 			_block(s.body)
 		"def":
 			_need("fonctions", "« def »", s.line)
+			_protege(s.name, s.line)
+			for prm in s.params:
+				_protege(String(prm), s.line)
 			if api.has(s.name) or builtins.has(s.name) or s.name == "range":
 				errs.append({"line": s.line, "msg": "« %s » est déjà une fonction du robot ou de Python : choisis un autre nom." % s.name})
 			_block(s.body)

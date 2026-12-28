@@ -10,6 +10,7 @@ extends Control
 const Interp = preload("res://scripts/interpreter.gd")
 const World = preload("res://scripts/world.gd")
 const TitleScreen = preload("res://scripts/title_screen.gd")
+const Libre = preload("res://scripts/libre.gd")
 ## Écran d'accueil : "caisse" (gros plan sur une caisse, le menu est le ticket), "facade" (la rue au
 ## petit matin, le menu est la liste de courses) ou "entrepot" (l'ancien écran).
 const ACCUEIL := "facade"
@@ -35,6 +36,10 @@ const BORDER := Color(0.20, 0.22, 0.27)
 
 var levels: Array = []
 var unlocked := 1
+var libre = null  # le mode libre en cours (scripts/libre.gd), ou null
+var libre_etat: Dictionary = {}  # son état enregistré (jour, argent, magasin, robots)
+var libre_bilan: Dictionary = {}  # le bilan de la dernière journée
+var libre_label: Label  # barre du haut : jour, argent, recette du jour
 var cur := 0
 var codes: Dictionary = {}  # "niveau/robot" -> texte du programme
 var world = null
@@ -47,6 +52,12 @@ var boxes: Dictionary = {}  # id du robot -> boîte qui contient ses vues
 var offs: Dictionary = {}  # id du robot -> {"nlib", "ned"} : où commence chaque morceau du programme
 var libs: Dictionary = {}  # id du robot -> fonctions reprises d'un niveau précédent (lecture seule)
 var fixed: Dictionary = {}  # id du robot -> vrai si son programme est repris tel quel d'un autre niveau
+const COMMUNES := "communes"  # l'onglet « Fonctions communes » (un éditeur partagé par tous les robots)
+var last_robot := ""  # le dernier robot ouvert (son onglet est à côté de celui des fonctions communes)
+var tabs_row: HBoxContainer  # onglets : [robot] [Fonctions communes]
+var tab_robot: Button
+var tab_com: Button
+var com_top_btn: Button  # bouton « Fonctions communes » de la barre du haut
 var open_robot := ""
 var tps := 1.0  # ticks par seconde
 var sim_paused := false  # vrai tant que le choix de vitesse est ouvert
@@ -144,6 +155,8 @@ func _build_title() -> void:
 		_select_level(mini(unlocked - 1, levels.size() - 1)))
 	title.choose_level.connect(func(): _show_modal("principal"))
 	title.quit_game.connect(func(): get_tree().quit())
+	if title.has_signal("free_mode"):
+		title.free_mode.connect(_start_libre)
 
 
 func _show_title() -> void:
@@ -160,10 +173,38 @@ func _hide_title() -> void:
 		title.visible = false
 
 
+## Mode libre : on reprend le magasin où on l'avait laissé (ou on l'ouvre pour la première fois).
+func _start_libre() -> void:
+	libre = Libre.new(libre_etat)
+	libre_etat = libre.e
+	_save_progress()
+	_libre_jour()
+
+
+## La journée du mode libre : un niveau fabriqué pour ce jour-là (le magasin tel qu'il est).
+func _libre_jour() -> void:
+	_close_modal()
+	_hide_title()
+	var lv: Dictionary = libre.niveau()
+	var idx := -1
+	for i in levels.size():
+		if levels[i].get("libre", false):
+			idx = i
+	if idx < 0:
+		levels.append(lv)
+		idx = levels.size() - 1
+	else:
+		_save_editors()
+		levels[idx] = lv
+	_select_level(idx)
+
+
 ## Nouvelle partie : la progression et les programmes enregistrés sont effacés, on commence au tuto.
 func _start_new_game() -> void:
 	unlocked = 1
-	codes.clear()
+	for k in codes.keys():  # (le mode libre est une autre partie : on garde ses programmes)
+		if not String(k).begins_with("libre/"):
+			codes.erase(k)
 	_save_progress()
 	_hide_title()
 	_select_level(0)
@@ -186,11 +227,14 @@ func _load_progress() -> void:
 		if cfg.has_section("codes"):
 			for k in cfg.get_section_keys("codes"):
 				codes[k] = cfg.get_value("codes", k)
+		libre_etat = cfg.get_value("libre", "etat", {})
 
 
 func _save_progress() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("progression", "debloques", unlocked)
+	if not libre_etat.is_empty():
+		cfg.set_value("libre", "etat", libre_etat)
 	for k in codes:
 		cfg.set_value("codes", k, codes[k])
 	cfg.save(SAVE_PATH)
@@ -198,6 +242,8 @@ func _save_progress() -> void:
 
 ## Libellé d'un niveau : « Tuto 3/6 » pour les scènes du tuto, « Niveau n » (hors tuto) pour les autres.
 func _tag(i: int) -> String:
+	if levels[i].get("libre", false):
+		return "Mode libre"
 	if levels[i].has("etiquette"):
 		return levels[i].etiquette
 	var n := 0
@@ -209,6 +255,15 @@ func _tag(i: int) -> String:
 
 func _key(robot_id: String) -> String:
 	return "%s/%s" % [levels[cur].id, robot_id]
+
+
+## Les fonctions communes de départ : celles que le joueur a écrites au niveau « communes_de », sinon
+## le texte « communes_initial » du niveau.
+func _communes_de_depart(lv: Dictionary) -> String:
+	var lid := String(lv.get("communes_de", ""))
+	if lid != "" and codes.has("%s/%s" % [lid, COMMUNES]):
+		return String(codes["%s/%s" % [lid, COMMUNES]])
+	return String(lv.get("communes_initial", ""))
 
 
 ## Le code de départ d'un robot : son code initial, ou (« depart_de ») le programme que le joueur a
@@ -288,6 +343,17 @@ func _build_menu() -> void:
 	menu_btn.text = "☰ Menu"
 	menu_btn.pressed.connect(func(): _show_modal("menu"))
 	th.add_child(menu_btn)
+	com_top_btn = Button.new()
+	com_top_btn.text = "Fonctions communes"
+	com_top_btn.icon = _books_icon()
+	com_top_btn.tooltip_text = "Les fonctions communes à tous les robots du magasin"
+	com_top_btn.visible = false
+	com_top_btn.pressed.connect(func():
+		if open_robot == COMMUNES:
+			_close_editor()
+		else:
+			_open_editor(COMMUNES))
+	th.add_child(com_top_btn)
 	th.add_child(_spacer())
 	# horloge du magasin (l'heure avance au fil de la partie)
 	clock_label = Label.new()
@@ -298,6 +364,14 @@ func _build_menu() -> void:
 	clock_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	clock_label.visible = false
 	th.add_child(clock_label)
+	libre_label = Label.new()
+	libre_label.add_theme_font_size_override("font_size", 15)
+	libre_label.add_theme_color_override("font_color", Color(0.96, 0.85, 0.55))
+	libre_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	libre_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	libre_label.tooltip_text = "Mode libre : l'argent en caisse, la recette et les clients mécontents de la journée"
+	libre_label.visible = false
+	th.add_child(libre_label)
 	# jauge de mécontentement des clients (magasin) : une case par client mécontent, jusqu'au seuil
 	mec_gauge = Control.new()
 	mec_gauge.custom_minimum_size = Vector2(330, 0)
@@ -334,6 +408,10 @@ func _build_menu() -> void:
 
 
 func _update_clock() -> void:
+	var en_libre: bool = world != null and cur < levels.size() and levels[cur].get("libre", false) and libre != null
+	libre_label.visible = en_libre
+	if en_libre:
+		libre_label.text = "%d ₽ en caisse · recette %d ₽ · %d mécontent%s" % [int(libre.e.argent), int(world.recette), int(world.mecontentement), "s" if int(world.mecontentement) > 1 else ""]
 	if world == null or not world.store:
 		clock_label.visible = false
 		return
@@ -668,6 +746,21 @@ func _build_editor_panel() -> void:
 	b_close.flat = true
 	b_close.pressed.connect(_close_editor)
 	eh.add_child(b_close)
+	tabs_row = HBoxContainer.new()
+	tabs_row.add_theme_constant_override("separation", 4)
+	tabs_row.visible = false
+	ev.add_child(tabs_row)
+	tab_robot = _tab_button()
+	tab_robot.pressed.connect(func():
+		if last_robot != "":
+			_open_editor(last_robot))
+	tabs_row.add_child(tab_robot)
+	tab_com = _tab_button()
+	tab_com.text = "Fonctions communes"
+	tab_com.icon = _books_icon()
+	tab_com.tooltip_text = "Les fonctions écrites ici servent à tous les robots du magasin"
+	tab_com.pressed.connect(func(): _open_editor(COMMUNES))
+	tabs_row.add_child(tab_com)
 	toolbox = VBoxContainer.new()
 	toolbox.visible = false
 	ev.add_child(toolbox)
@@ -678,6 +771,54 @@ func _build_editor_panel() -> void:
 	mem_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	mem_label.visible = false
 	ev.add_child(mem_label)
+
+
+func _tab_button() -> Button:
+	var b := Button.new()
+	b.toggle_mode = true
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 14)
+	var on := StyleBoxFlat.new()
+	on.bg_color = Color(0.20, 0.24, 0.33)
+	on.set_corner_radius_all(5)
+	on.set_content_margin_all(5)
+	var off := StyleBoxFlat.new()
+	off.bg_color = Color(0.12, 0.13, 0.17)
+	off.set_corner_radius_all(5)
+	off.set_content_margin_all(5)
+	for st in ["normal", "hover", "focus"]:
+		b.add_theme_stylebox_override(st, off)
+	for st in ["pressed", "hover_pressed"]:
+		b.add_theme_stylebox_override(st, on)
+	b.add_theme_color_override("font_color", Color(0.70, 0.73, 0.80))
+	b.add_theme_color_override("font_pressed_color", Color(0.95, 0.97, 1.0))
+	b.add_theme_color_override("font_hover_pressed_color", Color(0.95, 0.97, 1.0))
+	return b
+
+
+## Trois livres sur une étagère : l'icône des fonctions communes.
+func _books_icon() -> Texture2D:
+	return _svg_icon("""<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24">
+<rect x="3" y="5" width="4.2" height="14" rx="0.8" fill="#7fb8f0"/>
+<rect x="8" y="3.5" width="4.2" height="15.5" rx="0.8" fill="#f5c96b"/>
+<rect x="13.2" y="6" width="4" height="13" rx="0.8" transform="rotate(-14 15.2 12.5)" fill="#9fd89a"/>
+<rect x="3.9" y="8" width="2.4" height="1.2" fill="#1a1d27"/>
+<rect x="8.9" y="7" width="2.4" height="1.2" fill="#1a1d27"/>
+<rect x="2" y="19.2" width="20" height="1.8" rx="0.6" fill="#b8c4d8"/></svg>""")
+
+
+## Onglets du panneau : le robot ouvert et les fonctions communes (seulement si le niveau en a).
+func _update_tabs() -> void:
+	var has_com := editors.has(COMMUNES)
+	tabs_row.visible = has_com
+	if com_top_btn != null:
+		com_top_btn.visible = has_com
+	if not has_com:
+		return
+	tab_robot.visible = last_robot != ""
+	tab_robot.text = _robot_name(last_robot) if last_robot != "" else ""
+	tab_robot.button_pressed = open_robot != COMMUNES
+	tab_com.button_pressed = open_robot == COMMUNES
 
 
 func _toggle_toolbox() -> void:
@@ -724,16 +865,59 @@ func _refresh_toolbox() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 2)
 	box.add_child(col)
-	var items: Array = []  # [code à insérer, nom affiché, description]
-	var tools: Array = _robot_api(open_robot).duplicate()
-	for f in lv.get("acquis", []):
-		tools.append(f)
+	var items: Array = []  # [code à insérer, nom affiché, description] ; [] : titre de section
+	var tools: Array = []
+	var qui := {}  # (onglet des fonctions communes) fonction du matériel -> robots qui l'ont
+	if open_robot == COMMUNES:
+		for spec in lv.get("robots", []):
+			if spec.has("fige") or spec.get("lecture_seule", false):
+				continue
+			for f in _robot_api(spec.id):
+				if not tools.has(f):
+					tools.append(f)
+					qui[f] = []
+				qui[f].append(String(spec.get("nom", spec.id)))
+	else:
+		tools = _robot_api(open_robot).duplicate()
+		for f in lv.get("acquis", []):
+			tools.append(f)
 	for f in tools:
 		var doc: String = _api_doc(f)
 		var parts := doc.split(" : ", true, 1)
 		var args: String = {"tourner": "est", "deplacer": "est", "regarder": "nord", "attendre": "1", "envoyer": "taches"}.get(f, "1") if World.API_ARITY.get(f, 2) == 1 else ("8, 13" if World.API_ARITY.get(f, 2) == 2 else "")
-		items.append([f + "(" + args + ")", String(parts[0]), String(parts[1]) if parts.size() > 1 else ""])
+		var desc := String(parts[1]) if parts.size() > 1 else ""
+		if qui.has(f):
+			desc += " — " + ", ".join(qui[f])
+		items.append([f + "(" + args + ")", String(parts[0]), desc])
+	var partage: Dictionary = lv.get("partage", {})
+	if not partage.is_empty():
+		items.append(["#", "Variables partagées par tous les robots"])
+		for nom in partage:
+			items.append([String(nom), String(nom), String(partage[nom])])
+	var bad: Array = []  # fonctions communes que ce robot ne peut pas utiliser : [nom affiché, raison]
+	if editors.has(COMMUNES) and open_robot != COMMUNES:
+		var info := Interp.communes_info(editors[COMMUNES].text)
+		if not info.funcs.is_empty():
+			items.append(["#", "Fonctions communes"])
+		var api_r := _robot_api(open_robot)
+		for f in info.funcs:
+			var sig := "%s(%s)" % [f.name, ", ".join(f.params)]
+			var manque := Interp.communes_manque(info.funcs, f.name, api_r, World.API_ARITY.keys())
+			if manque.is_empty():
+				items.append([sig, sig, String(f.doc) if f.doc != "" else "fonction commune"])
+			else:
+				var nr := _robot_name(open_robot)
+				var fl: Array = manque.map(func(x): return String(x) + "()")
+				var liste: String = fl[0] if fl.size() == 1 else ", ".join(fl.slice(0, -1)) + " et " + fl[-1]
+				bad.append([sig, "Indisponible pour %s : %s utilise %s, que %s n'a pas." % [nr, f.name, liste, nr]])
 	for it in items:
+		if it[0] == "#":
+			var h := Label.new()
+			h.text = it[1]
+			h.add_theme_font_size_override("font_size", 13)
+			h.add_theme_color_override("font_color", Color(0.96, 0.79, 0.42))
+			col.add_child(h)
+			continue
 		var row := HBoxContainer.new()
 		var btn := Button.new()
 		btn.text = it[1]
@@ -752,6 +936,29 @@ func _refresh_toolbox() -> void:
 		d.add_theme_color_override("font_color", Color(0.78, 0.80, 0.86))
 		row.add_child(d)
 		col.add_child(row)
+	if not bad.is_empty():  # en dessous, dans une autre couleur : un clic dit pourquoi
+		var h2 := Label.new()
+		h2.text = "Fonctions communes indisponibles pour %s" % _robot_name(open_robot)
+		h2.add_theme_font_size_override("font_size", 13)
+		h2.add_theme_color_override("font_color", Color(0.86, 0.55, 0.55))
+		col.add_child(h2)
+		for b in bad:
+			var why := Label.new()
+			why.text = b[1]
+			why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			why.add_theme_font_size_override("font_size", 13)
+			why.add_theme_color_override("font_color", Color(0.95, 0.72, 0.72))
+			why.visible = false
+			var btn2 := Button.new()
+			btn2.text = b[0]
+			btn2.flat = true
+			btn2.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			btn2.tooltip_text = b[1]
+			btn2.add_theme_color_override("font_color", Color(0.80, 0.50, 0.50))
+			btn2.add_theme_color_override("font_hover_color", Color(0.95, 0.65, 0.65))
+			btn2.pressed.connect(func(): why.visible = not why.visible)
+			col.add_child(btn2)
+			col.add_child(why)
 
 
 func _insert_snippet(code: String) -> void:
@@ -1127,6 +1334,36 @@ func _show_modal(kind: String) -> void:
 				modal_box.add_child(_modal_button("Suite" if levels[cur + 1].has("etiquette") else "Niveau suivant", func(): _select_level(cur + 1)))
 			if not result_info.next:  # après une victoire suivie d'un autre niveau, on passe obligatoirement à la suite
 				modal_box.add_child(_modal_button("Fermer", _close_modal))
+		"libre_bilan":
+			var b: Dictionary = libre_bilan
+			_modal_title("Fin du jour %d" % int(b.get("jour", 0)), false)
+			var lines: Array = [
+				"%d client%s, %d servi%s ; %d point%s de mécontentement." % [int(b.venus), "s" if int(b.venus) > 1 else "", int(b.servis), "s" if int(b.servis) > 1 else "", int(b.mec), "s" if int(b.mec) > 1 else ""],
+				"Recette : %d ₽. Salaires : %d ₽. Bénéfice : %d ₽." % [int(b.recette), int(b.salaires), int(b.benefice)],
+				String(b.avis),
+				"Demain : %d clients attendus. En caisse : %d ₽." % [int(b.demain), int(libre.e.argent)],
+			]
+			var bl := _label("\n".join(lines))
+			bl.add_theme_font_size_override("font_size", 16)
+			bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			bl.custom_minimum_size = Vector2(MODAL_W - 20, 0)
+			modal_box.add_child(bl)
+			var ht := _label("Travaux et achats")
+			ht.add_theme_font_size_override("font_size", 17)
+			ht.add_theme_color_override("font_color", Color(0.96, 0.79, 0.42))
+			modal_box.add_child(ht)
+			for a in libre.achats():
+				var ab := _modal_button("%s — %d ₽" % [a[1], int(a[2])], func():
+					libre.acheter(String(a[0]))
+					libre_etat = libre.e
+					_save_progress()
+					_show_modal("libre_bilan"))
+				ab.add_theme_font_size_override("font_size", 15)
+				ab.disabled = not a[3] or int(libre.e.argent) < int(a[2])
+				ab.tooltip_text = String(a[4]) if not a[3] else ("" if int(libre.e.argent) >= int(a[2]) else "pas assez d'argent en caisse")
+				modal_box.add_child(ab)
+			modal_box.add_child(_modal_button("Ouvrir le magasin : jour %d" % int(libre.e.jour), _libre_jour))
+			modal_box.add_child(_modal_button("Retour à l'accueil", _show_title))
 		"nouvelle_partie":
 			_modal_title("Nouvelle partie", true)
 			var warn := _label("Ta partie en cours (niveaux débloqués et programmes) sera effacée. Cette action est définitive.")
@@ -1147,6 +1384,8 @@ func _show_modal(kind: String) -> void:
 			lbox.add_theme_constant_override("separation", 12)
 			lsc.add_child(lbox)
 			for i in levels.size():
+				if levels[i].get("libre", false):
+					continue
 				var b := _modal_button("%s — %s" % [_tag(i), levels[i].titre], func(): _select_level(i))
 				b.disabled = not _is_unlocked(i)
 				lbox.add_child(b)
@@ -1173,6 +1412,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 # Après une victoire suivie d'un autre niveau, la fenêtre de résultat ne se ferme pas : on passe obligatoirement à la suite.
 func _modal_locked() -> bool:
+	if modal_kind == "libre_bilan":
+		return true
 	return modal.visible and modal_kind == "resultat" and bool(result_info.get("next", false))
 
 
@@ -1272,6 +1513,7 @@ func _select_level(idx: int) -> void:
 	fixed.clear()
 	marks.clear()
 	open_robot = ""
+	last_robot = ""
 	editor_panel.visible = false
 	view.reset_view()
 	_update_view_insets()
@@ -1317,6 +1559,23 @@ func _select_level(idx: int) -> void:
 			var pv := _ro_view(spec.programme)
 			box.add_child(pv)
 			views[spec.id + "#prog"] = pv
+	if lv.get("communes", false):
+		var cbox := VBoxContainer.new()
+		cbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		cbox.visible = false
+		editor_holder.add_child(cbox)
+		boxes[COMMUNES] = cbox
+		cbox.add_child(_wlabel("Tous les robots du magasin peuvent se servir de ces fonctions. On n'écrit ici que des fonctions (def ...) ; une fonction qui utilise le matériel d'un robot (aller(), servir()…) ne marche que pour les robots qui l'ont."))
+		var ce := _make_editor()
+		ce.visible = true
+		ce.text = codes.get(_key(COMMUNES), _communes_de_depart(lv))
+		cbox.add_child(ce)
+		editors[COMMUNES] = ce
+		views[COMMUNES] = ce
+		fixed[COMMUNES] = false
+		for spec in lv.get("robots", []):
+			views[spec.id + "#com"] = ce
+	_update_tabs()
 	console.clear()
 	_reset_out_count()
 	out_panel.visible = false
@@ -1329,7 +1588,7 @@ func _select_level(idx: int) -> void:
 	view.world = world
 	view.alpha = 1.0
 	view.queue_redraw()
-	mec_gauge.visible = world.mec_max > 0
+	mec_gauge.visible = world.mec_max > 0 and not lv.get("libre", false)
 	mec_gauge.queue_redraw()
 	_update_clock()
 	_show_modal("scenario")  # le scénario s'affiche au début du niveau
@@ -1394,9 +1653,12 @@ func _locate(id: String, line: int) -> Array:
 		return [id + "#acq", line]  # dans une fonction de la boîte à outils (pas affichée)
 	if line <= int(o.nlib):
 		return [id + "#lib", line - int(o.get("nacq", 0))]
-	if line <= int(o.nlib) + int(o.ned):
-		return [id, line - int(o.nlib)]
-	return [id + "#prog", line - int(o.nlib) - int(o.ned)]
+	var nc := int(o.get("ncom", 0))
+	if line <= int(o.nlib) + nc:
+		return [id + "#com", line - int(o.nlib)]
+	if line <= int(o.nlib) + nc + int(o.ned):
+		return [id, line - int(o.nlib) - nc]
+	return [id + "#prog", line - int(o.nlib) - nc - int(o.ned)]
 
 
 func _where(id: String, line: int) -> String:
@@ -1407,9 +1669,13 @@ func _where(id: String, line: int) -> String:
 		return "dans une fonction de ta boîte à outils"
 	if String(lc[0]).ends_with("#lib"):
 		return "tes fonctions reprises, ligne %d" % lc[1]
+	if String(lc[0]).ends_with("#com"):
+		return "fonctions communes, ligne %d" % lc[1]
 	return "ligne %d" % lc[1]
 
 func _robot_name(id: String) -> String:
+	if id == COMMUNES:
+		return "Fonctions communes"
 	for spec in levels[cur].get("robots", []):
 		if spec.id == id:
 			return spec.get("nom", id)
@@ -1461,7 +1727,12 @@ func _open_editor(id: String) -> void:
 	for k in boxes:
 		boxes[k].visible = (k == id)
 		editors[k].editable = not running and not fixed.get(k, false)
-	editor_title.text = "Programme — %s" % _robot_name(id)
+	if id == COMMUNES:
+		editor_title.text = "Fonctions communes"
+	else:
+		editor_title.text = "Programme — %s" % _robot_name(id)
+		last_robot = id
+	_update_tabs()
 	_refresh_toolbox()
 	_update_memory()
 	editor_panel.visible = true
@@ -1485,6 +1756,7 @@ func _update_memory() -> void:
 
 func _close_editor() -> void:
 	open_robot = ""
+	_update_tabs()
 	editor_panel.visible = false
 	_update_view_insets()
 
@@ -1495,7 +1767,9 @@ func _on_reset_code() -> void:
 
 
 func _do_reset_code() -> void:
-	if open_robot != "" and editors.has(open_robot) and not fixed.get(open_robot, false):
+	if open_robot == COMMUNES:
+		editors[COMMUNES].text = _communes_de_depart(levels[cur])
+	elif open_robot != "" and editors.has(open_robot) and not fixed.get(open_robot, false):
 		var spec0 := {}
 		for sp in levels[cur].get("robots", []):
 			if sp.id == open_robot:
@@ -1517,13 +1791,17 @@ func _on_run() -> void:
 	_reset_out_count()
 	var compiled := {}
 	var mem_limit := int(lv.get("memoire", 0))
+	var com_txt := String(editors[COMMUNES].text) if editors.has(COMMUNES) else ""
 	for id in editors:
+		if id == COMMUNES:
+			continue
 		var spec := {}
 		for sp in lv.get("robots", []):
 			if sp.id == id:
 				spec = sp
-		var res := Interp.compile_robot(lv, spec, editors[id].text, libs.get(id, ""))
-		offs[id] = {"nlib": int(res.get("nlib", 0)), "ned": int(res.get("ned", 0)), "nacq": int(res.get("nacq", 0))}
+		var avec_com := com_txt if not (spec.has("fige") or spec.get("lecture_seule", false)) else ""
+		var res := Interp.compile_robot(lv, spec, editors[id].text, libs.get(id, ""), avec_com)
+		offs[id] = {"nlib": int(res.get("nlib", 0)), "ned": int(res.get("ned", 0)), "nacq": int(res.get("nacq", 0)), "ncom": int(res.get("ncom", 0))}
 		if mem_limit > 0 and Interp.chars_used(editors[id].text) > mem_limit:
 			res = {"ok": false, "line": int(offs[id].nlib) + 1, "msg": "Mémoire pleine : le programme fait %d caractères, le robot n'en retient que %d. Raccourcis-le (une boucle peut aider)." % [Interp.chars_used(editors[id].text), mem_limit]}
 		if not res.ok:
@@ -1632,6 +1910,17 @@ func _finish() -> void:
 	_set_running(false)
 	view.alpha = 1.0
 	view.queue_redraw()
+	if levels[cur].get("libre", false) and libre != null:
+		_save_editors()
+		if run_replay:  # une journée rejouée ne compte pas
+			result_info = {"title": "Journée rejouée", "color": Color.ORANGE, "text": "Une journée rejouée ne compte pas dans les comptes du magasin.", "next": false}
+			_show_modal("resultat")
+			return
+		libre_bilan = libre.fin_journee(world)
+		libre_etat = libre.e
+		_save_progress()
+		_show_modal("libre_bilan")
+		return
 	var broken: Array = []
 	for rb in world.robots:
 		if rb.hs:
@@ -1675,8 +1964,11 @@ func _mark_line(rid: String, line_glob: int, color := Color(0.3, 0.5, 0.9, 0.25)
 	var lc := _locate(rid, line_glob)
 	var id: String = lc[0]
 	var line_1based: int = lc[1]
+	# les fonctions communes sont partagées : on n'y suit que le dernier robot ouvert (ou une erreur)
+	if id.ends_with("#com") and rid != last_robot and color != ERROR_LINE:
+		return
 	# une seule ligne surlignée par robot, quel que soit le morceau où elle se trouve
-	for k in [rid, rid + "#lib", rid + "#prog"]:
+	for k in [rid, rid + "#lib", rid + "#com", rid + "#prog"]:
 		if k != id and marks.has(k):
 			var ek: CodeEdit = views.get(k)
 			if ek != null and marks[k] >= 0 and marks[k] < ek.get_line_count():

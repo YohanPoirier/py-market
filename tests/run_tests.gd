@@ -3,6 +3,7 @@ extends SceneTree
 ## (code de sortie 0 si tout passe, 1 sinon)
 
 const Interp = preload("res://scripts/interpreter.gd")
+const Libre = preload("res://scripts/libre.gd")
 const VM = preload("res://scripts/vm.gd")
 const World = preload("res://scripts/world.gd")
 
@@ -33,6 +34,8 @@ func _init() -> void:
 	test_debug_couloirs()
 	test_monnaie()
 	test_stands()
+	test_partage_communes()
+	test_libre()
 	print("")
 	print("=== %d tests réussis, %d échecs ===" % [passed, fails])
 	quit(1 if fails > 0 else 0)
@@ -200,6 +203,8 @@ func load_level(id: String) -> Dictionary:
 func compile_all(level: Dictionary, sources: Dictionary) -> Dictionary:
 	var compiled := {}
 	for id in sources:
+		if String(id).begins_with("#"):
+			continue
 		var spec := {}
 		for sp in level.get("robots", []):
 			if sp.id == id:
@@ -207,7 +212,10 @@ func compile_all(level: Dictionary, sources: Dictionary) -> Dictionary:
 		var lib := ""
 		if spec.has("importe"):
 			lib = load_level(spec.importe.niveau).solutions[spec.importe.get("robot", id)]
-		var res := Interp.compile_robot(level, spec, sources[id], lib)
+		var com := ""  # fonctions communes : la solution, pour les robots qui ne sont pas repris tels quels
+		if level.get("communes", false) and not (spec.has("fige") or spec.get("lecture_seule", false)):
+			com = String(sources.get("#communes", level.get("solution_communes", "")))
+		var res := Interp.compile_robot(level, spec, sources[id], lib, com)
 		if not res.ok:
 			print("   (compilation %s) Ligne %d : %s" % [id, res.line, res.msg])
 			return {}
@@ -401,7 +409,7 @@ func test_levels() -> void:
 				first_loss = "graine %d : %s %s" % [s, w.status, w.message]
 		ok(wins == 60, "niveau/%s/solution gagne sur 60 graines" % id, "(%d/60) %s" % [wins, first_loss])
 		# le code de départ ne doit jamais produire d'erreur : la partie se termine par victoire ou défaite
-		var start_code := {}
+		var start_code := {"#communes": lv.get("communes_initial", "")}
 		for spec in lv.robots:
 			start_code[spec.id] = lv.solutions[spec.id] if spec.has("fige") else spec.get("code_initial", lv.code_initial)
 		var start_compiled := compile_all(lv, start_code)
@@ -708,3 +716,143 @@ func test_stands() -> void:
 	# le meilleur trajet du jeu (le fantôme d'Otto) : sans foule, c'est le plus court
 	var w0 := World.new(lv, compile_all(lv, lv.solutions), 1)
 	ok(int(w0._chemin_rapide(Vector2i(3, 2), Vector2i(15, 2), {}).temps) == 12, "stands/chemin le plus rapide sans foule")
+
+
+## Le plan de la caméra : une variable partagée par tous les robots, et les fonctions communes.
+func test_partage_communes() -> void:
+	var lv := load_level("stands_plan")
+	var comp := compile_all(lv, lv.solutions)
+	var w := World.new(lv, comp, 3)
+	for i in 6:
+		w.tick()
+	var cam: Dictionary = {}
+	var hop: Dictionary = {}
+	for rb in w.robots:
+		if rb.id == "cam":
+			cam = rb
+		elif rb.id == "hop":
+			hop = rb
+	ok(w.partage.has("plan") and w.partage.plan.d.size() == 16 * 18, "partage/la caméra a rempli le plan", str(w.partage.get("plan", null).d.size() if w.partage.has("plan") else -1))
+	ok(hop.vm.vars.get("plan") == cam.vm.vars.get("plan"), "partage/le même dictionnaire pour Hop et la caméra")
+	ok(w.partage.plan.d.get([0, 0]) == "mur" and w.partage.plan.d.get([2, 2]) is int, "partage/mur et temps", str([w.partage.plan.d.get([0, 0]), w.partage.plan.d.get([2, 2])]))
+	# on ne remplace pas la variable partagée (ni par une affectation, ni par un paramètre, ni par une boucle)
+	var hspec: Dictionary = lv.robots[0]
+	for src in ["plan = {}\n", "for plan in range(3):\n    pass\n", "def f(plan):\n    return 1\n", "plan += 1\n"]:
+		var r := Interp.compile_robot(lv, hspec, src, "", "")
+		ok(not r.ok and String(r.msg).contains("partagé"), "partage/refus : " + src.split("\n")[0], str(r.get("msg", "")))
+	ok(Interp.compile_robot(lv, hspec, "plan[(1, 1)] = 5\n", "", "").ok, "partage/on peut changer une case")
+	# dans les fonctions communes, on n'écrit que des fonctions
+	var rc := Interp.compile_robot(lv, hspec, "", "", "def f():\n    return 1\nx = 3\n")
+	ok(not rc.ok and int(rc.line) == 3 and String(rc.msg).contains("que des fonctions"), "communes/pas de programme principal", str(rc))
+	# une fonction commune qui utilise du matériel que le robot n'a pas : un message clair
+	var cspec: Dictionary = {}
+	for sp in lv.robots:
+		if sp.id == "cam":
+			cspec = sp
+	var rr := Interp.compile_robot(lv, cspec, "aller_a((2, 3))\n", "", String(lv.solution_communes))
+	ok(rr.ok, "communes/la caméra peut appeler aller_a (compilation)")
+	var w2 := World.new(lv, {"cam": rr.code, "hop": [], "bip": comp.bip}, 1)
+	var g := 0
+	while w2.status == "en_cours" and g < 20:
+		w2.tick()
+		g += 1
+	var cam2: Dictionary = {}
+	for rb in w2.robots:
+		if rb.id == "cam":
+			cam2 = rb
+	var msg := String(cam2.vm.error.get("msg", ""))
+	ok(msg.contains("fonction commune « aller_a »") and msg.contains("position()") and msg.contains("Caméra"), "communes/erreur à l'exécution", msg)
+	# ce qui manque à chaque robot (pour la boîte à outils)
+	var info := Interp.communes_info(String(lv.solution_communes))
+	ok(info.ok and info.funcs.size() == 4, "communes/quatre fonctions", str(info.funcs.size()))
+	var connues: Array = World.API_ARITY.keys()
+	ok(Interp.communes_manque(info.funcs, "aller_a", cspec.api, connues) == ["position", "aller"], "communes/aller_a : il manque position et aller à la caméra", str(Interp.communes_manque(info.funcs, "aller_a", cspec.api, connues)))
+	ok(Interp.communes_manque(info.funcs, "plus_court", cspec.api, connues).is_empty(), "communes/plus_court : utilisable par la caméra")
+	ok(Interp.communes_manque(info.funcs, "aller_a", hspec.api, connues).is_empty(), "communes/aller_a : utilisable par Hop")
+	ok(info.funcs[0].doc.begins_with("les cases du sol"), "communes/description = commentaire sous def", info.funcs[0].doc)
+	# Hop n'a plus voisins() : le message le dit
+	var rv := Interp.compile_robot(lv, hspec, "voisins((2, 2))\n", "", "")
+	var w3 := World.new(lv, {"hop": rv.code, "cam": [], "bip": comp.bip}, 1)
+	w3.tick()
+	ok(String(w3.robots[0].vm.error.get("msg", "")).contains("Hop n'a plus voisins()"), "plan/voisins retiré", str(w3.robots[0].vm.error))
+	# scanner : hors du magasin, mauvais argument
+	for cas in [["scanner((16, 0))\n", "hors du magasin"], ["scanner(3)\n", "attend une case"]]:
+		var rs := Interp.compile_robot(lv, cspec, cas[0], "", "")
+		var w4 := World.new(lv, {"cam": rs.code, "hop": [], "bip": comp.bip}, 1)
+		w4.tick()
+		var cr: Dictionary = {}
+		for rb in w4.robots:
+			if rb.id == "cam":
+				cr = rb
+		ok(String(cr.vm.error.get("msg", "")).contains(cas[1]), "plan/scanner : " + cas[1], str(cr.vm.error))
+	# une caméra qui ne regarde qu'une fois : le plan vieillit, Hop fonce dans la foule
+	var once := "for i in range(16):\n    for j in range(18):\n        plan[(i, j)] = scanner((i, j))\n"
+	var srcs: Dictionary = lv.solutions.duplicate()
+	srcs["cam"] = once
+	var c1 := compile_all(lv, srcs)
+	var w1 := 0
+	for sd in range(1, 9):
+		if play(lv, c1, sd).status == "victoire":
+			w1 += 1
+	ok(w1 <= 1, "plan/caméra qui ne regarde qu'une fois : perd", "(%d/8 victoires)" % w1)
+	# le parcours en largeur sur le plan (un pas = 1) : perd aussi
+	var srcs2: Dictionary = lv.solutions.duplicate()
+	srcs2["#communes"] = String(lv.solution_communes).replace("t = temps[u] + cout(v)", "t = temps[u] + 1")
+	var c2 := compile_all(lv, srcs2)
+	var w5 := 0
+	for sd in range(1, 9):
+		if play(lv, c2, sd).status == "victoire":
+			w5 += 1
+	ok(w5 <= 1, "plan/parcours en largeur : perd", "(%d/8 victoires)" % w5)
+
+
+## Le mode libre : une journée fabriquée par le jeu se joue comme un niveau, puis on fait les comptes.
+func test_libre() -> void:
+	var laveur := "while True:\n    while regarder(nord) == \"mur\":\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(est)\n    deplacer(ouest)\n    while regarder(nord) == \"mur\":\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(ouest)\n    deplacer(est)\n"
+	var caissier := "while True:\n    if scan_termine():\n        total = 0\n        for p in liste_prix():\n            total += p\n        encaisser(total)\n    else:\n        attendre(1)\n"
+	var lib := Libre.new()
+	ok(int(lib.e.jour) == 1 and int(lib.e.allees) == 1 and int(lib.e.laveurs) == 1, "libre/état de départ")
+	var lv: Dictionary = lib.niveau()
+	var comp := {}
+	for sp in lv.robots:
+		var r := Interp.compile_robot(lv, sp, laveur, "", "")
+		ok(r.ok, "libre/le laveur compile", str(r.get("msg", "")))
+		comp[sp.id] = r.code
+	var w := play(lv, comp, 7)
+	ok(w.status == "victoire" and int(w.recette) > 0 and int(w.clients_servis) == int(lv.clients.nombre), "libre/une journée : tous les clients paient", "%s recette %d servis %d" % [w.status, w.recette, w.clients_servis])
+	var argent0 := int(lib.e.argent)
+	var b: Dictionary = lib.fin_journee(w)
+	ok(int(lib.e.jour) == 2 and int(lib.e.argent) == argent0 + int(b.benefice) and int(b.salaires) == Libre.SALAIRE, "libre/les comptes du soir", str(b))
+	# des achats : il faut l'argent, le magasin grandit, les robots caissiers remplacent les caissières
+	lib.e.argent = 0
+	ok(not lib.acheter("allee"), "libre/pas d'achat sans argent")
+	lib.e.argent = 5000
+	ok(lib.acheter("allee") and lib.acheter("caisse") and lib.acheter("caissier:0") and not lib.acheter("caissier:0"), "libre/achats")
+	ok(int(lib.e.allees) == 2 and int(lib.e.caisses) == 2 and lib.e.robots_caisse == [0], "libre/le magasin a grandi", str(lib.e))
+	var lv2: Dictionary = lib.niveau()
+	ok(lv2.plan.size() == Array(lv.plan).size() + 4, "libre/deux rangées de plus par allée et par caisse")
+	var comp2 := {}
+	for sp in lv2.robots:
+		comp2[sp.id] = Interp.compile_robot(lv2, sp, caissier if sp.get("caissier", false) else laveur, "", "").code
+	var w2 := World.new(lv2, comp2, 8)
+	ok(w2.lanes.size() == 2, "libre/deux caisses", str(w2.lanes.size()))
+	var g := 0
+	while w2.status == "en_cours" and g < 2000:
+		w2.tick()
+		g += 1
+	ok(w2.status == "victoire" and int(w2.clients_servis) == int(lv2.clients.nombre), "libre/un robot caissier à la caisse 1", "%s servis %d/%d" % [w2.status, w2.clients_servis, lv2.clients.nombre])
+	var b2: Dictionary = lib.fin_journee(w2)
+	ok(int(b2.salaires) == Libre.SALAIRE, "libre/une seule caissière à payer", str(b2.salaires))
+	# un robot caissier qui se trompe : l'argent est perdu, mais la journée continue
+	var faux := "while True:\n    if scan_termine():\n        encaisser(1)\n    else:\n        attendre(1)\n"
+	var comp3 := {}
+	for sp in lv2.robots:
+		comp3[sp.id] = Interp.compile_robot(lv2, sp, faux if sp.get("caissier", false) else laveur, "", "").code
+	var w3 := play(lv2, comp3, 8)
+	ok(w3.status == "victoire", "libre/un mauvais prix ne fait pas perdre la partie", "%s %s" % [w3.status, w3.message])
+	# des robots qui ne font rien : des taches partout, il viendra moins de monde
+	var lib4 := Libre.new()
+	var w4 := play(lib4.niveau(), {"robo1": []}, 3)
+	var b4: Dictionary = lib4.fin_journee(w4)
+	ok(int(b4.demain) < 12, "libre/un magasin sale fait fuir les clients", str(b4))
+

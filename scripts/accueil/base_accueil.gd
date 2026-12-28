@@ -8,6 +8,7 @@ signal new_game
 signal load_game
 signal choose_level
 signal quit_game
+signal free_mode
 
 const VW := 1600.0
 const VH := 900.0
