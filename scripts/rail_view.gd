@@ -5797,11 +5797,15 @@ func _draw_stand(lay: Dictionary, st: Dictionary) -> void:
 func _stand_picto(c: Vector2, r: float, nom: String) -> void:
 	var white := Color(1, 1, 1, 0.92)
 	match nom:
-		"boucherie":
-			draw_circle(c + Vector2(-r * 0.15, -r * 0.10), r * 0.62, white)
-			draw_line(c + Vector2(r * 0.25, r * 0.25), c + Vector2(r * 0.85, r * 0.85), white, maxf(1.5, r * 0.28))
-			draw_circle(c + Vector2(r * 0.95, r * 0.75), r * 0.18, white)
-			draw_circle(c + Vector2(r * 0.75, r * 0.95), r * 0.18, white)
+		"boucherie":  # un jambon : la viande ronde et l'os, à peine incliné
+			var m := c + Vector2(-r * 0.30, -r * 0.08)
+			var dv := Vector2(0.94, 0.34)
+			var pv := Vector2(-dv.y, dv.x)
+			var e := m + dv * r * 1.30
+			draw_circle(m, r * 0.62, white)
+			draw_line(m + dv * r * 0.40, e, white, maxf(1.5, r * 0.28))
+			draw_circle(e + pv * r * 0.17, r * 0.18, white)
+			draw_circle(e - pv * r * 0.17, r * 0.18, white)
 		"poissonnerie":
 			draw_set_transform(c, 0.0, Vector2(1.0, 0.55))
 			draw_circle(Vector2(-r * 0.10, 0), r * 0.75, white)
