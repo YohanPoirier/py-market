@@ -5914,21 +5914,34 @@ func _draw_degustation(lay: Dictionary, z: Dictionary) -> void:
 
 
 ## La sonnette du stand (côté client, au bord du comptoir) ; quand on vient de sonner, elle tremble.
+## La sonnette du comptoir, posée dessus, du côté droit : une sonnette d'accueil chromée, qui tremble
+## et fait « dring » quand un client sonne.
 func _draw_sonnette(lay: Dictionary, st: Dictionary, T: float) -> void:
 	var s: float = lay.cell
 	var r := _stand_rect(lay, st)
-	var p := Vector2(r.end.x - s * 0.20, r.position.y + s * 0.37)
+	var p := Vector2(r.end.x - s * 0.34, r.position.y + s * 0.035)  # posée sur le haut du comptoir
 	var dt := T - float(st.appel_t)
-	var shake := 0.0
-	if int(st.appel_t) >= 0 and dt >= 0.0 and dt < 1.2:
-		shake = sin(dt * 40.0) * s * 0.012
-	draw_rect(Rect2(p + Vector2(-s * 0.07, -s * 0.015), Vector2(s * 0.14, s * 0.03)), Color("#5c6370"))
-	draw_circle(p + Vector2(shake, -s * 0.03), s * 0.06, Color("#d6dbe2"))
-	draw_arc(p + Vector2(shake, -s * 0.03), s * 0.06, PI, TAU, 12, Color("#8a919c"), maxf(1.0, s * 0.012), true)
-	draw_circle(p + Vector2(shake, -s * 0.095), s * 0.015, Color("#8a919c"))
-	if int(st.appel_t) >= 0 and dt >= 0.0 and dt < 1.2:  # « dring ! »
+	var sonne := int(st.appel_t) >= 0 and dt >= 0.0 and dt < 1.2
+	var shake := sin(dt * 40.0) * s * 0.012 if sonne else 0.0
+	var rd := s * 0.11
+	# le socle
+	draw_rect(Rect2(p + Vector2(-rd * 1.25, -s * 0.012), Vector2(rd * 2.5, s * 0.04)), Color("#3a3f4a"))
+	draw_rect(Rect2(p + Vector2(-rd * 1.25, -s * 0.012), Vector2(rd * 2.5, s * 0.012)), Color("#5c6370"))
+	# le dôme doré
+	var c := p + Vector2(shake, -s * 0.012)
+	var dome := PackedVector2Array()
+	for i in 13:
+		var a := PI + PI * float(i) / 12.0
+		dome.append(c + Vector2(cos(a), sin(a)) * rd)
+	draw_colored_polygon(dome, Color("#dfe4ea"))
+	draw_polyline(dome, Color("#6f7783"), maxf(1.0, s * 0.012), true)
+	draw_arc(c + Vector2(-rd * 0.15, 0), rd * 0.62, PI * 1.15, PI * 1.45, 6, Color(1, 1, 1, 0.75), maxf(1.0, s * 0.016), true)
+	# le bouton
+	draw_line(c + Vector2(0, -rd), c + Vector2(0, -rd - s * 0.025), Color("#6f7783"), maxf(1.0, s * 0.014))
+	draw_circle(c + Vector2(0, -rd - s * 0.03), s * 0.024, Color("#3a3f4a"))
+	if sonne:  # « dring ! »
 		for k in 2:
-			draw_arc(p + Vector2(0, -s * 0.04), s * (0.10 + 0.05 * float(k)), -PI * 0.85, -PI * 0.15, 8, Color(1.0, 0.75, 0.2, 0.9 - 0.3 * float(k)), maxf(1.0, s * 0.015), true)
+			draw_arc(c + Vector2(0, -rd * 0.4), rd * (1.5 + 0.6 * float(k)), -PI * 0.85, -PI * 0.15, 8, Color(1.0, 0.75, 0.2, 0.9 - 0.3 * float(k)), maxf(1.0, s * 0.015), true)
 
 
 func _vis_y(cl: Dictionary) -> float:
