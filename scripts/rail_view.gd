@@ -760,15 +760,9 @@ func _draw_hud() -> void:
 				lp = Vector2(c.x - tw / 2.0 - 6, c.y - cell * (DRONE_UP + 0.30) - 18.0)
 			_hud.draw_style_box(_pill(), Rect2(lp, Vector2(tw + 12, 18)))
 			_hud.draw_string(font, lp + Vector2(6, 13), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.55, 0.55) if broken else Color.WHITE)
-			if i == hover:
-				_hud.draw_string(font, Vector2(c.x - cell * 1.5, c.y + cell * 0.72), "clic : programmer",
-					HORIZONTAL_ALIGNMENT_CENTER, cell * 3.0, 13, Color(0.10, 0.11, 0.15))
 			continue
 		_hud.draw_string(font, Vector2(c.x - cell, c.y + cell * (0.40 + 0.22 * sl.sc)), String(rb.nom) + (" (HS)" if broken else ""),
 			HORIZONTAL_ALIGNMENT_CENTER, cell * 2.0, 13, Color(1.0, 0.55, 0.55) if broken else Color(1, 1, 1, 0.95))
-		if i == hover:
-			_hud.draw_string(font, Vector2(c.x - cell * 1.5, c.y - cell * 0.62), "clic : programmer",
-				HORIZONTAL_ALIGNMENT_CENTER, cell * 3.0, 13, Color(1, 1, 1, 0.95))
 
 
 ## Pelouse, arbres, buissons et lampadaires autour de l'entrepôt (décor fixe, tiré de la position).

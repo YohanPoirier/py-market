@@ -364,8 +364,10 @@ func _build_menu() -> void:
 	th.add_child(_spacer())
 	# horloge du magasin (l'heure avance au fil de la partie)
 	clock_label = Label.new()
-	clock_label.add_theme_font_size_override("font_size", 15)
-	clock_label.add_theme_color_override("font_color", Color(0.85, 0.87, 0.91))
+	clock_label.add_theme_font_size_override("font_size", 24)  # bien visible (retour de Yohan, 28/12)
+	clock_label.add_theme_color_override("font_color", Color(1.0, 0.93, 0.70))
+	clock_label.add_theme_constant_override("outline_size", 3)
+	clock_label.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.09))
 	clock_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	clock_label.tooltip_text = "Heure au magasin"
 	clock_label.mouse_filter = Control.MOUSE_FILTER_PASS
