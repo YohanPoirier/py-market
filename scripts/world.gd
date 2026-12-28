@@ -605,6 +605,8 @@ func _tick_suiveur() -> void:
 
 ## Le sol où l'on marche pendant l'évacuation (les bandes jaunes comprises).
 func _evac_sol(p: Vector2i) -> bool:
+	if p == vigie:  # (la chaise haute de la caméra : un meuble)
+		return false
 	return ["couloir", "sol", "seuil", "limite"].has(cells.get(p, ""))
 
 

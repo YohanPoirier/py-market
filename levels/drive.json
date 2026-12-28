@@ -201,10 +201,10 @@
    "id": "cam",
    "nom": "Caméra",
    "depart": [
-    8,
-    7
+    16,
+    2
    ],
-   "orientation": "sud",
+   "orientation": "ouest",
    "camera": true,
    "reflexion": 1000,
    "api": [
@@ -246,5 +246,10 @@
   "poc": "# on attend que la caméra ait vu tout le magasin\nwhile len(plan) < 16 * 18:\n    attendre(1)\ncases = rayons()\n# les distances depuis chaque rayon, calculées une fois pour toutes\ndist = {}\nfor p in cases:\n    dist[cases[p]] = distances_depuis(cases[p])\n\nwhile True:\n    liste = commande()\n    if liste == None:\n        attendre(1)\n    else:\n        fin = comptoir()\n        depuis_ici = distances_depuis(position())\n        meilleur = None\n        t_min = 0\n        for ordre in tous_les_ordres(liste):\n            t = depuis_ici[cases[ordre[0]]]\n            for k in range(1, len(ordre)):\n                t = t + dist[cases[ordre[k - 1]]][cases[ordre[k]]]\n            t = t + dist[cases[ordre[-1]]][fin]\n            if meilleur == None or t < t_min:\n                meilleur = ordre\n                t_min = t\n        for p in meilleur:\n            aller_a(cases[p])\n            prendre(p)\n        aller_a(fin)\n        remettre()\n",
   "cam": "while True:\n    for i in range(16):\n        for j in range(18):\n            plan[(i, j)] = scanner((i, j))\n"
  },
- "graines_test": 12
+ "graines_test": 12,
+ "vigie": [
+  16,
+  2
+ ],
+ "camera_vigie": true
 }

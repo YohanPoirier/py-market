@@ -22,7 +22,7 @@
  ],
  "id": "stands_plan",
  "titre": "Le plan de la caméra",
- "enonce": "Otto a rendu le détecteur de foule qu'il louait pour Hop. À la place, il a perché une caméra sur le grand rayon du milieu : de là-haut, elle voit tout le magasin.\n\nLes robots partagent maintenant une variable, plan : un dictionnaire, le même pour tous. Au départ, il est vide, et c'est la caméra qui le remplit. scanner(case) renvoie \"mur\" (un mur, un rayon, un stand, la caisse) ou le temps pour entrer dans la case : 1, 2, 5 ou 9 secondes. Range-le dans plan[case]. Le magasin a 16 lignes (de 0 à 15) et 18 colonnes (de 0 à 17). Les attroupements se déplacent : la caméra doit recommencer sans cesse.\n\nHop n'a plus voisins() ni cout() : écris-les toi-même, avec plan. Ta fonction aller_a du jour de dégustation marchera alors sans changement. Attention : au tout début, le plan n'est pas encore rempli.\n\nNouveau : les fonctions communes (le bouton en haut, ou l'onglet à côté du robot). Ce que tu y écris sert à tous les robots du magasin : c'est la bonne place pour voisins, cout et aller_a.",
+ "enonce": "Otto a rendu le détecteur de foule qu'il louait pour Hop. À la place, il a installé une caméra sur une chaise haute, dans le coin du magasin : de là-haut, elle voit tout.\n\nLes robots partagent maintenant une variable, plan : un dictionnaire, le même pour tous. Au départ, il est vide, et c'est la caméra qui le remplit. scanner(case) renvoie \"mur\" (un mur, un rayon, un stand, la caisse) ou le temps pour entrer dans la case : 1, 2, 5 ou 9 secondes. Range-le dans plan[case]. Le magasin a 16 lignes (de 0 à 15) et 18 colonnes (de 0 à 17). Les attroupements se déplacent : la caméra doit recommencer sans cesse.\n\nHop n'a plus voisins() ni cout() : écris-les toi-même, avec plan. Ta fonction aller_a du jour de dégustation marchera alors sans changement. Attention : au tout début, le plan n'est pas encore rempli.\n\nNouveau : les fonctions communes (le bouton en haut, ou l'onglet à côté du robot). Ce que tu y écris sert à tous les robots du magasin : c'est la bonne place pour voisins, cout et aller_a.",
  "clients": {
   "nombre": 70,
   "apparition": [
@@ -290,10 +290,10 @@
    "id": "cam",
    "nom": "Caméra",
    "depart": [
-    8,
-    7
+    16,
+    2
    ],
-   "orientation": "sud",
+   "orientation": "ouest",
    "camera": true,
    "reflexion": 1000,
    "api": [
@@ -352,5 +352,10 @@
  "caisse": {
   "mode": "prix",
   "patience": 30
- }
+ },
+ "vigie": [
+  16,
+  2
+ ],
+ "camera_vigie": true
 }
