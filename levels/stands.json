@@ -16,6 +16,8 @@
   "#,,,,,,,,,,,,,,,,#",
   "#,,,,,,,MMM,,,,,,#",
   "#,,,,,,,,,,,,,,,,#",
+  "#,,,,,,,,,,KKKKKK#",
+  "#,,,,,,,,,,,,,,,,#",
   "#O################"
  ],
  "id": "stands",
@@ -85,6 +87,23 @@
     "attendre"
    ],
    "code_initial": ""
+  },
+  {
+   "id": "bip",
+   "nom": "Bip",
+   "depart": [
+    11,
+    13
+   ],
+   "orientation": "est",
+   "caissier": true,
+   "api": [
+    "scan_termine",
+    "liste_prix",
+    "encaisser",
+    "attendre"
+   ],
+   "fige": "caisse_somme"
   }
  ],
  "api": [
@@ -112,6 +131,11 @@
  ],
  "code_initial": "",
  "solutions": {
-  "hop": "def chemin(depart, arrivee):\n    # parcours en largeur depuis le départ : avant[v] est la case d'où l'on arrive à v\n    avant = {depart: depart}\n    file = [depart]\n    while len(file) > 0:\n        u = file.pop(0)\n        if u == arrivee:\n            break\n        for v in voisins(u):\n            if v not in avant:\n                avant[v] = u\n                file.append(v)\n    # on remonte du stand jusqu'au départ\n    ch = []\n    c = arrivee\n    while c != depart:\n        ch = [c] + ch\n        c = avant[c]\n    return ch\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        for c in chemin(position(), cible):\n            aller(c)\n        servir()\n"
+  "hop": "def chemin(depart, arrivee):\n    # parcours en largeur depuis le départ : avant[v] est la case d'où l'on arrive à v\n    avant = {depart: depart}\n    file = [depart]\n    while len(file) > 0:\n        u = file.pop(0)\n        if u == arrivee:\n            break\n        for v in voisins(u):\n            if v not in avant:\n                avant[v] = u\n                file.append(v)\n    # on remonte du stand jusqu'au départ\n    ch = []\n    c = arrivee\n    while c != depart:\n        ch = [c] + ch\n        c = avant[c]\n    return ch\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        for c in chemin(position(), cible):\n            aller(c)\n        servir()\n",
+  "bip": "while True:\n    if scan_termine():\n        total = 0\n        for p in liste_prix():\n            total += p\n        encaisser(total)\n    else:\n        attendre(1)\n"
+ },
+ "caisse": {
+  "mode": "prix",
+  "patience": 30
  }
 }

@@ -1027,10 +1027,9 @@ func _client_stage(cl: Dictionary) -> bool:
 						cl.stage = "stand"
 						cl.path = pst
 						return true
-				if lanes.is_empty():
-					cl.stage = "sortie"
-					cl.path = _client_path(here, cl.door) + _client_path(cl.door, cl.s_out)
-					return true
+				cl.stage = "sortie"  # (tous les stands sont pris : il repassera)
+				cl.path = _client_path(here, cl.door) + _client_path(cl.door, cl.s_out)
+				return true
 			if not etals.is_empty() and not cl.get("fruits_fait", false):
 				cl["fruits_fait"] = true
 				var keys: Array = etals.keys()
@@ -1126,6 +1125,9 @@ func _client_stage(cl: Dictionary) -> bool:
 				st.appel_t = -1
 				st.servi_t = -1
 				cl.phase = "marche"
+				if not lanes.is_empty():  # il va payer son paquet à la caisse
+					cl.stage = "courses"
+					return _client_stage(cl)
 				cl.stage = "sortie"
 				cl.path = _client_path(here, cl.door) + _client_path(cl.door, cl.s_out)
 				return true

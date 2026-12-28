@@ -16,6 +16,8 @@
   "#,,,,,,,,,,,,,,,,#",
   "#,,,,,,,MMM,,,,,,#",
   "#,,,,,,,,,,,,,,,,#",
+  "#,,,,,,,,,,KKKKKK#",
+  "#,,,,,,,,,,,,,,,,#",
   "#O################"
  ],
  "id": "stands_foule",
@@ -275,6 +277,23 @@
    ],
    "code_initial": "",
    "depart_de": "stands"
+  },
+  {
+   "id": "bip",
+   "nom": "Bip",
+   "depart": [
+    11,
+    13
+   ],
+   "orientation": "est",
+   "caissier": true,
+   "api": [
+    "scan_termine",
+    "liste_prix",
+    "encaisser",
+    "attendre"
+   ],
+   "fige": "caisse_somme"
   }
  ],
  "api": [
@@ -303,6 +322,11 @@
  ],
  "code_initial": "",
  "solutions": {
-  "hop": "def plus_court(depart, arrivee):\n    # Dijkstra : temps[c] est le meilleur temps connu pour aller jusqu'à c\n    temps = {depart: 0}\n    avant = {}\n    file = [depart]\n    while len(file) > 0:\n        # on prend dans la file la case la plus proche du départ\n        k = 0\n        for i in range(len(file)):\n            if temps[file[i]] < temps[file[k]]:\n                k = i\n        u = file.pop(k)\n        if u == arrivee:\n            break\n        for v in voisins(u):\n            t = temps[u] + cout(v)\n            if v not in temps or t < temps[v]:\n                temps[v] = t\n                avant[v] = u\n                file.append(v)\n    chemin = []\n    c = arrivee\n    while c != depart:\n        chemin = [c] + chemin\n        c = avant[c]\n    return chemin\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        for c in plus_court(position(), cible):\n            aller(c)\n        servir()\n"
+  "hop": "def plus_court(depart, arrivee):\n    # Dijkstra : temps[c] est le meilleur temps connu pour aller jusqu'à c\n    temps = {depart: 0}\n    avant = {}\n    file = [depart]\n    while len(file) > 0:\n        # on prend dans la file la case la plus proche du départ\n        k = 0\n        for i in range(len(file)):\n            if temps[file[i]] < temps[file[k]]:\n                k = i\n        u = file.pop(k)\n        if u == arrivee:\n            break\n        for v in voisins(u):\n            t = temps[u] + cout(v)\n            if v not in temps or t < temps[v]:\n                temps[v] = t\n                avant[v] = u\n                file.append(v)\n    chemin = []\n    c = arrivee\n    while c != depart:\n        chemin = [c] + chemin\n        c = avant[c]\n    return chemin\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        for c in plus_court(position(), cible):\n            aller(c)\n        servir()\n",
+  "bip": "while True:\n    if scan_termine():\n        total = 0\n        for p in liste_prix():\n            total += p\n        encaisser(total)\n    else:\n        attendre(1)\n"
+ },
+ "caisse": {
+  "mode": "prix",
+  "patience": 30
  }
 }
