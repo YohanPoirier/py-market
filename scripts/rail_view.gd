@@ -2152,6 +2152,8 @@ func _draw_camera(lay: Dictionary, rb: Dictionary, hovered: bool) -> void:
 	if int(rb.look_t) > -50:
 		var lr := _cell_rect(lay, lay.ox + rb.look.x, lay.oy + rb.look.y)
 		tgt = lr.get_center()
+		if looking and world.level.has("partage") and not world._evac_sol(rb.look):
+			looking = false  # (le plan : on ne montre pas la caméra qui regarde les murs)
 		if looking:  # faisceau vers la case regardée et cadre autour d'elle
 			var dirv := (tgt - top).normalized()
 			var nrm := Vector2(-dirv.y, dirv.x)
@@ -5727,7 +5729,13 @@ const STAND_THEMES := {
 	"boucherie": {"col": Color("#8e2430"), "titre": "BOUCHERIE", "produits": ["Poulet", "Jambon", "Saucisson", "Jambon", "Poulet"]},
 	"poissonnerie": {"col": Color("#1f5f8b"), "titre": "POISSONNERIE", "produits": ["Saumon", "Crevettes", "Huîtres", "Homard", "Citrons"]},
 	"fromagerie": {"col": Color("#b07a14"), "titre": "FROMAGERIE", "produits": ["Fromage", "Camembert", "Fromage", "Camembert", "Raisin"]},
+	"drive": {"col": Color("#6a3fa0"), "titre": "DRIVE", "produits": ["Pâtes", "Lait", "Café", "Biscuits", "Jus d'orange"]},
 }
+
+## Les noms des produits du drive (dans le programme) -> leur dessin.
+const DRIVE_DESSINS := {"lait": "Lait", "yaourts": "Yaourts", "beurre": "Beurre", "eau": "Eau", "jus": "Jus d'orange", "pâtes": "Pâtes",
+	"riz": "Riz", "café": "Café", "thé": "Thé", "chocolat": "Chocolat", "biscuits": "Biscuits", "farine": "Farine", "sucre": "Sucre",
+	"huile": "Huile", "savon": "Savon"}
 
 
 func _stand_rect(lay: Dictionary, st: Dictionary) -> Rect2:
@@ -5812,6 +5820,13 @@ func _stand_picto(c: Vector2, r: float, nom: String) -> void:
 			draw_set_transform(Vector2.ZERO)
 			draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.50, 0), c + Vector2(r * 1.05, -r * 0.45), c + Vector2(r * 1.05, r * 0.45)]), white)
 			draw_circle(c + Vector2(-r * 0.45, -r * 0.08), r * 0.10, Color(0, 0, 0, 0.6))
+		"drive":  # une petite voiture
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.95, r * 0.35), c + Vector2(r * 0.95, r * 0.35), c + Vector2(r * 0.95, -r * 0.05),
+				c + Vector2(r * 0.55, -r * 0.12), c + Vector2(r * 0.30, -r * 0.55), c + Vector2(-r * 0.40, -r * 0.55), c + Vector2(-r * 0.62, -r * 0.10), c + Vector2(-r * 0.95, -r * 0.05)]), white)
+			draw_circle(c + Vector2(-r * 0.50, r * 0.38), r * 0.22, white)
+			draw_circle(c + Vector2(r * 0.50, r * 0.38), r * 0.22, white)
+			draw_circle(c + Vector2(-r * 0.50, r * 0.38), r * 0.09, Color(0, 0, 0, 0.45))
+			draw_circle(c + Vector2(r * 0.50, r * 0.38), r * 0.09, Color(0, 0, 0, 0.45))
 		_:
 			draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.9, r * 0.55), c + Vector2(r * 0.9, r * 0.55), c + Vector2(r * 0.9, -r * 0.10), c + Vector2(-r * 0.9, r * 0.10)]), white)
 			draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.9, r * 0.10), c + Vector2(r * 0.9, -r * 0.10), c + Vector2(r * 0.2, -r * 0.6)]), Color(1, 1, 1, 0.75))
@@ -5952,15 +5967,17 @@ func _draw_hop_fg(lay: Dictionary, rb: Dictionary) -> void:
 	var feet := c + Vector2(0, s * 0.36)
 	var f := float(rb.facing)
 	var ap := PackedVector2Array([feet + Vector2(-s * 0.20 * f, -s * 0.50), feet + Vector2(s * 0.20 * f, -s * 0.50), feet + Vector2(s * 0.24 * f, -s * 0.17), feet + Vector2(-s * 0.24 * f, -s * 0.17)])
-	ci.draw_colored_polygon(ap, Color("#2c4a7a"))
+	var tab := Color(String(rb.get("tablier", "#2c4a7a")))
+	ci.draw_colored_polygon(ap, tab)
 	for k in 4:  # tablier de commerçant, à rayures
 		var xx := -0.15 + 0.10 * float(k)
 		ci.draw_line(feet + Vector2(s * xx, -s * 0.49), feet + Vector2(s * xx * 1.15, -s * 0.18), Color(1, 1, 1, 0.55), maxf(1.0, s * 0.012))
 	ci.draw_polyline(ap + PackedVector2Array([ap[0]]), OUTL, maxf(1.0, s * 0.012), true)
-	ci.draw_line(feet + Vector2(-s * 0.18 * f, -s * 0.50), feet + Vector2(-s * 0.10 * f, -s * 0.80), Color("#2c4a7a"), maxf(1.0, s * 0.02))
+	ci.draw_line(feet + Vector2(-s * 0.18 * f, -s * 0.50), feet + Vector2(-s * 0.10 * f, -s * 0.80), tab, maxf(1.0, s * 0.02))
 	var hat := PackedVector2Array([feet + Vector2(-s * 0.15, -s * 0.84), feet + Vector2(s * 0.15, -s * 0.84), feet + Vector2(s * 0.13, -s * 0.97), feet + Vector2(-s * 0.13, -s * 0.97)])
-	ci.draw_colored_polygon(hat, Color("#d64541"))
-	ci.draw_colored_polygon(PackedVector2Array([feet + Vector2(s * 0.10 * f, -s * 0.84), feet + Vector2(s * 0.30 * f, -s * 0.84), feet + Vector2(s * 0.26 * f, -s * 0.88), feet + Vector2(s * 0.10 * f, -s * 0.88)]), Color("#b0302c"))
+	var cal := Color(String(rb.get("calot", "#d64541")))
+	ci.draw_colored_polygon(hat, cal)
+	ci.draw_colored_polygon(PackedVector2Array([feet + Vector2(s * 0.10 * f, -s * 0.84), feet + Vector2(s * 0.30 * f, -s * 0.84), feet + Vector2(s * 0.26 * f, -s * 0.88), feet + Vector2(s * 0.10 * f, -s * 0.88)]), cal.darkened(0.2))
 	ci.draw_polyline(hat + PackedVector2Array([hat[0]]), OUTL, maxf(1.0, s * 0.012), true)
 	# dans la foule : « Pardon ! »
 	var pt := float(rb.get("pardon_t", -99))
@@ -5974,9 +5991,32 @@ func _draw_hop_fg(lay: Dictionary, rb: Dictionary) -> void:
 		ci.draw_rect(Rect2(pk - Vector2(s * 0.13, s * 0.09), Vector2(s * 0.26, s * 0.18)), Color("#e9dcc3"))
 		ci.draw_rect(Rect2(pk - Vector2(s * 0.13, s * 0.09), Vector2(s * 0.26, s * 0.18)), OUTL, false, 1.0)
 		ci.draw_line(pk + Vector2(0, -s * 0.09), pk + Vector2(0, s * 0.09), Color("#d64541"), maxf(1.0, s * 0.015))
+	# le drive : le produit qu'il vient de prendre, et ce qu'il a dans son panier
+	var pt2 := float(rb.get("pris_t", -99))
+	if T >= pt2 and T < pt2 + 1.2 and DRIVE_DESSINS.has(String(rb.get("pris_nom", ""))):
+		var k3 := clampf((T - pt2) / 1.2, 0.0, 1.0)
+		ProductView.draw(ci, c + Vector2(s * 0.30 * (1.0 - k3), -s * (0.55 + 0.25 * k3)), s * 0.34, DRIVE_DESSINS[String(rb.pris_nom)])
+	for st in world.stands:
+		if st.get("drive", false) and String(st.prepa) == String(rb.id) and int(st.servi_t) < 0:
+			var lbl := "%d/%d" % [Array(st.pris).size(), Array(st.commande).size()]
+			var fsb := int(clampf(s * 0.15, 9, 16))
+			var bw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fsb).x + 8.0
+			var bp2 := c + Vector2(-s * 0.42 - bw * 0.5, -s * 0.62)
+			var sbb := StyleBoxFlat.new()
+			sbb.bg_color = Color(String(rb.get("tablier", "#2c4a7a")))
+			sbb.set_corner_radius_all(int(fsb * 0.6))
+			ci.draw_style_box(sbb, Rect2(bp2, Vector2(bw, fsb + 4.0)))
+			ci.draw_string(font, bp2 + Vector2(4, fsb), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fsb, Color.WHITE)
+	var premier := true  # (sonnettes et tickets : dessinés une seule fois, avec le premier robot)
+	for r2 in world.robots:
+		if r2.get("hop", false):
+			premier = r2 == rb
+			break
+	if premier:
+		_draw_drive_tickets(lay, T)
 	# les clients qui attendent : une sonnette au-dessus de la tête
 	for st in world.stands:
-		if int(st.appel_t) >= 0 and int(st.servi_t) < 0:
+		if premier and int(st.appel_t) >= 0 and int(st.servi_t) < 0:
 			var dv: Vector2i = st.devant
 			var bp := Vector2(lay.x0 + (lay.ox + dv.x + 0.5) * s + s * 0.30, lay.y0 + (lay.oy + dv.y) * s - s * 0.20)
 			var att := T - float(st.appel_t)
@@ -5992,6 +6032,54 @@ func _draw_hop_fg(lay: Dictionary, rb: Dictionary) -> void:
 			_pointilles(ci, lay, dn.chemin_opt, Color("#2fa84f"))
 		var txt := "%d s ✓" % int(dn.prevu) if not dn.lent else "%d s · le meilleur : %d s" % [int(dn.prevu), int(dn.opt)]
 		_bulle_txt(ci, c + Vector2(s * 0.10, -s * 1.30), txt, int(clampf(s * 0.15, 10, 17)), Color("#2fa84f") if not dn.lent else Color("#d64541"))
+
+
+## Le drive : la liste de chaque client, sur un ticket à côté de son comptoir (les produits pris sont
+## cochés), et sur les rayons, une étiquette aux cases des produits qu'il reste à prendre.
+func _draw_drive_tickets(lay: Dictionary, T: float) -> void:
+	var s: float = lay.cell
+	var ci: CanvasItem = _ci
+	var font := _font(true)
+	var fs := int(clampf(s * 0.15, 9, 15))
+	var prods: Dictionary = world.level.get("drive", {}).get("produits", {})
+	for st in world.stands:
+		if not st.get("drive", false) or Array(st.commande).is_empty() or int(st.appel_t) < 0 or float(st.appel_t) > T:
+			continue
+		var col := Color("#8a8f99")
+		var qui := "en attente"
+		for rb in world.robots:
+			if String(rb.id) == String(st.prepa):
+				col = Color(String(rb.get("tablier", "#2c4a7a")))
+				qui = String(rb.nom)
+		# les étiquettes sur les rayons
+		for nm in st.commande:
+			if Array(st.pris).has(nm) or not prods.has(nm):
+				continue
+			var pc := Vector2(lay.x0 + (lay.ox + int(prods[nm][1]) + 0.5) * s, lay.y0 + (lay.oy + int(prods[nm][0]) + 0.5) * s)
+			ci.draw_colored_polygon(PackedVector2Array([pc + Vector2(0, -s * 0.16), pc + Vector2(s * 0.16, 0), pc + Vector2(0, s * 0.16), pc + Vector2(-s * 0.16, 0)]), Color(col, 0.85))
+			var tw0 := font.get_string_size(String(nm), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			ci.draw_string(font, pc + Vector2(-tw0 * 0.5, s * 0.16 + fs), String(nm), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col.darkened(0.25))
+		# le ticket, à droite du comptoir
+		var v1: Vector2i = st.vitrine[st.vitrine.size() - 1]
+		var lines: Array = [qui] + Array(st.commande)
+		var w := 0.0
+		for ln in lines:
+			w = maxf(w, font.get_string_size(String(ln) + " ✓", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+		var hgt := float(lines.size()) * (fs + 3.0) + 8.0
+		var tp := Vector2(lay.x0 + (lay.ox + v1.x + 1.05) * s, lay.y0 + (lay.oy + v1.y + 0.95) * s - hgt)
+		var tr := Rect2(tp, Vector2(w + 12.0, hgt))
+		ci.draw_rect(Rect2(tr.position + Vector2(2, 2), tr.size), Color(0, 0, 0, 0.18))
+		ci.draw_rect(tr, Color("#fffdf6"))
+		ci.draw_rect(tr, Color(0.55, 0.57, 0.62), false, 1.0)
+		ci.draw_rect(Rect2(tr.position, Vector2(tr.size.x, fs + 5.0)), Color(col, 0.9))
+		for i in lines.size():
+			var y := tr.position.y + 4.0 + float(i + 1) * (fs + 3.0) - 3.0
+			var txt := String(lines[i])
+			var c2 := Color.WHITE if i == 0 else Color("#1a1d27")
+			if i > 0 and Array(st.pris).has(txt):
+				c2 = Color("#2fa84f")
+				txt += " ✓"
+			ci.draw_string(font, Vector2(tr.position.x + 6.0, y), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c2)
 
 
 func _bulle_txt(ci: CanvasItem, tip: Vector2, txt: String, fs: int, edge := OUTL) -> void:

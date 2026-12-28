@@ -263,6 +263,10 @@ func _communes_de_depart(lv: Dictionary) -> String:
 	var lid := String(lv.get("communes_de", ""))
 	if lid != "" and codes.has("%s/%s" % [lid, COMMUNES]):
 		return String(codes["%s/%s" % [lid, COMMUNES]])
+	if lid != "":  # (niveau pas joué : on part de sa solution, comme pour un programme repris tel quel)
+		for l2 in levels:
+			if String(l2.get("id", "")) == lid:
+				return String(l2.get("solution_communes", lv.get("communes_initial", "")))
 	return String(lv.get("communes_initial", ""))
 
 

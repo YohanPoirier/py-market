@@ -1,0 +1,250 @@
+{
+ "theme": "magasin",
+ "reflexion": 200,
+ "panne_defaite": true,
+ "plan": [
+  "##################",
+  "#GGGGGGGGGGGGGGGG#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#,RRR,,,,,,,,,RRR#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#,,RRRRR,,RRRRR,,#",
+  "#,,.....,,.....,,#",
+  "#,,RRRRRRRRRRRR,,#",
+  "#,,.....,,.....,,#",
+  "#,,RRRRR,,RRRRR,,#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#,MMM,,MMM,,MMM,,#",
+  "#,,,,,,,,,,,,,,,,#",
+  "#O################"
+ ],
+ "id": "drive",
+ "titre": "Le drive",
+ "enonce": "Dernière idée d'Otto : le drive. Les clients ont tapé leur liste de courses chez eux ; ils arrivent à l'un des trois comptoirs, et deux robots préparateurs, Pic et Poc, font les courses à leur place.\n\ncommande() donne la liste du client qui attend depuis le plus longtemps, et la réserve pour ce robot (None si personne n'attend). rayons() donne un dictionnaire : pour chaque produit, la case où se placer pour le prendre. prendre(produit) le met dans le panier. comptoir() donne la case, derrière le comptoir, où remettre les courses avec remettre().\n\nTes fonctions communes du plan de la caméra sont là : aller_a emmène un robot n'importe où, et la caméra tient toujours plan à jour. Tout se joue sur l'ordre des produits : Otto compare le trajet de chaque commande au meilleur ordre possible. Trop long de plus de 4 secondes, et le client râle.\n\nAstuces, de la plus simple à la meilleure : aller toujours au produit le plus proche (ça ne suffit pas toujours) ; puis améliorer l'ordre : retourner un morceau de l'ordre (du i-ème au j-ème produit) et garder le changement s'il raccourcit le trajet, tant qu'on trouve mieux ; ou bien, comme il n'y a jamais plus de six produits, essayer tous les ordres (720 au plus). Pour aller vite, calcule une fois pour toutes les distances entre les rayons, par un parcours en largeur.",
+ "clients": {
+  "nombre": 12,
+  "apparition": [
+   2,
+   6
+  ],
+  "ecart": 36,
+  "periode": 2,
+  "renverse": 0.0,
+  "pause": 0.0,
+  "sens_unique": false,
+  "file": 1
+ },
+ "duree": 440,
+ "objectif": "tenir",
+ "mecontentement_max": 3,
+ "heures": [
+  9.0,
+  19.0
+ ],
+ "stands": [
+  {
+   "nom": "drive",
+   "x": 2,
+   "y": 13,
+   "largeur": 3,
+   "drive": true
+  },
+  {
+   "nom": "drive",
+   "x": 7,
+   "y": 13,
+   "largeur": 3,
+   "drive": true
+  },
+  {
+   "nom": "drive",
+   "x": 12,
+   "y": 13,
+   "largeur": 3,
+   "drive": true
+  }
+ ],
+ "stands_cfg": {
+  "patience": 150
+ },
+ "drive": {
+  "produits": {
+   "lait": [
+    2,
+    6
+   ],
+   "yaourts": [
+    2,
+    9
+   ],
+   "beurre": [
+    2,
+    12
+   ],
+   "eau": [
+    4,
+    3
+   ],
+   "jus": [
+    4,
+    15
+   ],
+   "pâtes": [
+    4,
+    5
+   ],
+   "riz": [
+    4,
+    12
+   ],
+   "café": [
+    6,
+    4
+   ],
+   "thé": [
+    6,
+    13
+   ],
+   "chocolat": [
+    6,
+    8
+   ],
+   "biscuits": [
+    8,
+    9
+   ],
+   "farine": [
+    8,
+    3
+   ],
+   "sucre": [
+    8,
+    14
+   ],
+   "huile": [
+    10,
+    6
+   ],
+   "savon": [
+    10,
+    11
+   ]
+  },
+  "articles": [
+   4,
+   6
+  ],
+  "marge": 4
+ },
+ "partage": {
+  "plan": "plan[(ligne, colonne)] : \"mur\" ou le temps pour entrer dans la case, tel que la caméra l'a vu ; le même dictionnaire pour tous les robots"
+ },
+ "communes": true,
+ "communes_de": "stands_plan",
+ "communes_initial": "",
+ "retire": {
+  "voisins": "les robots du drive n'ont pas voisins() : c'est la caméra qui voit le magasin. Écris toi-même la fonction voisins(case), avec plan (elle est peut-être déjà dans tes fonctions communes).",
+  "cout": "les robots du drive n'ont pas cout() : c'est la caméra qui voit la foule. Écris toi-même la fonction cout(case), avec plan (elle est peut-être déjà dans tes fonctions communes)."
+ },
+ "robots": [
+  {
+   "id": "pic",
+   "nom": "Pic",
+   "depart": [
+    3,
+    12
+   ],
+   "orientation": "est",
+   "hop": true,
+   "tablier": "#2f7d4f",
+   "calot": "#f2b632",
+   "reflexion": 100000,
+   "api": [
+    "commande",
+    "rayons",
+    "comptoir",
+    "prendre",
+    "remettre",
+    "position",
+    "aller",
+    "attendre"
+   ],
+   "code_initial": "while True:\n    liste = commande()\n    if liste == None:\n        attendre(1)\n    else:\n        # va chercher les produits de la liste, puis remets-les au client\n        pass\n"
+  },
+  {
+   "id": "poc",
+   "nom": "Poc",
+   "depart": [
+    13,
+    12
+   ],
+   "orientation": "est",
+   "hop": true,
+   "tablier": "#c0621f",
+   "calot": "#3b6fb6",
+   "reflexion": 100000,
+   "api": [
+    "commande",
+    "rayons",
+    "comptoir",
+    "prendre",
+    "remettre",
+    "position",
+    "aller",
+    "attendre"
+   ],
+   "code_initial": "while True:\n    liste = commande()\n    if liste == None:\n        attendre(1)\n    else:\n        # va chercher les produits de la liste, puis remets-les au client\n        pass\n"
+  },
+  {
+   "id": "cam",
+   "nom": "Caméra",
+   "depart": [
+    8,
+    7
+   ],
+   "orientation": "sud",
+   "camera": true,
+   "reflexion": 1000,
+   "api": [
+    "scanner",
+    "attendre"
+   ],
+   "fige": "stands_plan"
+  }
+ ],
+ "api": [
+  "commande",
+  "rayons",
+  "comptoir",
+  "prendre",
+  "remettre",
+  "position",
+  "aller",
+  "attendre"
+ ],
+ "syntaxe": [
+  "boucle_while",
+  "conditions",
+  "boucle_for",
+  "variables",
+  "arithmetique",
+  "fonctions",
+  "listes",
+  "dictionnaires"
+ ],
+ "builtins": [
+  "range",
+  "len",
+  "print"
+ ],
+ "code_initial": "",
+ "solution_communes": "def voisins(case):\n    # les cases du sol autour de case, d'après le plan de la caméra\n    i, j = case\n    v = []\n    for c in [(i - 1, j), (i, j + 1), (i + 1, j), (i, j - 1)]:\n        if c in plan and plan[c] != \"mur\":\n            v.append(c)\n    return v\n\ndef cout(case):\n    # le temps pour entrer dans case, d'après le plan de la caméra\n    return plan[case]\n\ndef plus_court(depart, arrivee):\n    # Dijkstra : temps[c] est le meilleur temps connu pour aller jusqu'à c\n    temps = {depart: 0}\n    avant = {}\n    file = [depart]\n    while len(file) > 0:\n        k = 0\n        for i in range(len(file)):\n            if temps[file[i]] < temps[file[k]]:\n                k = i\n        u = file.pop(k)\n        if u == arrivee:\n            break\n        for v in voisins(u):\n            t = temps[u] + cout(v)\n            if v not in temps or t < temps[v]:\n                temps[v] = t\n                avant[v] = u\n                file.append(v)\n    chemin = []\n    c = arrivee\n    while c != depart:\n        chemin = [c] + chemin\n        c = avant[c]\n    return chemin\n\ndef aller_a(case):\n    # emmène le robot jusqu'à case, par le chemin le plus rapide\n    for c in plus_court(position(), case):\n        aller(c)\n\ndef distances_depuis(depart):\n    # parcours en largeur : le temps pour aller de depart à chaque case du magasin\n    dist = {depart: 0}\n    file = [depart]\n    while len(file) > 0:\n        u = file.pop(0)\n        for v in voisins(u):\n            if v not in dist:\n                dist[v] = dist[u] + cout(v)\n                file.append(v)\n    return dist\n\ndef tous_les_ordres(produits):\n    # tous les ordres possibles des produits (6 produits : 720 ordres)\n    if len(produits) <= 1:\n        return [produits]\n    ordres = []\n    for i in range(len(produits)):\n        reste = []\n        for j in range(len(produits)):\n            if j != i:\n                reste.append(produits[j])\n        for o in tous_les_ordres(reste):\n            ordres.append([produits[i]] + o)\n    return ordres\n",
+ "solutions": {
+  "pic": "# on attend que la caméra ait vu tout le magasin\nwhile len(plan) < 16 * 18:\n    attendre(1)\ncases = rayons()\n# les distances depuis chaque rayon, calculées une fois pour toutes\ndist = {}\nfor p in cases:\n    dist[cases[p]] = distances_depuis(cases[p])\n\nwhile True:\n    liste = commande()\n    if liste == None:\n        attendre(1)\n    else:\n        fin = comptoir()\n        depuis_ici = distances_depuis(position())\n        meilleur = None\n        t_min = 0\n        for ordre in tous_les_ordres(liste):\n            t = depuis_ici[cases[ordre[0]]]\n            for k in range(1, len(ordre)):\n                t = t + dist[cases[ordre[k - 1]]][cases[ordre[k]]]\n            t = t + dist[cases[ordre[-1]]][fin]\n            if meilleur == None or t < t_min:\n                meilleur = ordre\n                t_min = t\n        for p in meilleur:\n            aller_a(cases[p])\n            prendre(p)\n        aller_a(fin)\n        remettre()\n",
+  "poc": "# on attend que la caméra ait vu tout le magasin\nwhile len(plan) < 16 * 18:\n    attendre(1)\ncases = rayons()\n# les distances depuis chaque rayon, calculées une fois pour toutes\ndist = {}\nfor p in cases:\n    dist[cases[p]] = distances_depuis(cases[p])\n\nwhile True:\n    liste = commande()\n    if liste == None:\n        attendre(1)\n    else:\n        fin = comptoir()\n        depuis_ici = distances_depuis(position())\n        meilleur = None\n        t_min = 0\n        for ordre in tous_les_ordres(liste):\n            t = depuis_ici[cases[ordre[0]]]\n            for k in range(1, len(ordre)):\n                t = t + dist[cases[ordre[k - 1]]][cases[ordre[k]]]\n            t = t + dist[cases[ordre[-1]]][fin]\n            if meilleur == None or t < t_min:\n                meilleur = ordre\n                t_min = t\n        for p in meilleur:\n            aller_a(cases[p])\n            prendre(p)\n        aller_a(fin)\n        remettre()\n",
+  "cam": "while True:\n    for i in range(16):\n        for j in range(18):\n            plan[(i, j)] = scanner((i, j))\n"
+ },
+ "graines_test": 12
+}

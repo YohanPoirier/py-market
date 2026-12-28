@@ -32,6 +32,7 @@ const API_ARITY := {
 	"a_rendre": 0, "rendre": 1,
 	"appel": 0, "position": 0, "cout": 1, "aller": 1, "servir": 0,
 	"scanner": 1,
+	"commande": 0, "rayons": 0, "comptoir": 0, "prendre": 1, "remettre": 0,
 }
 
 const API_DOC := {
@@ -64,6 +65,11 @@ const API_DOC := {
 	"cout": "cout(case) : le temps (en secondes) pour entrer dans cette case : 1 quand la voie est libre, plus dans la foule (instantané)",
 	"aller": "aller(case) : va dans une case voisine (au nord, au sud, à l'est ou à l'ouest) ; 1 seconde, plus quand il y a du monde",
 	"servir": "servir() : sert le client du stand, quand le robot est derrière ce stand (3 secondes)",
+	"commande": "commande() : la liste des produits du client du drive qui attend depuis le plus longtemps ; la commande est alors pour ce robot. None si personne n'attend (instantané)",
+	"rayons": "rayons() : un dictionnaire qui donne, pour chaque produit, la case (ligne, colonne) où se placer pour le prendre (instantané)",
+	"comptoir": "comptoir() : la case (ligne, colonne) derrière le comptoir où attend le client de la commande en cours ; None sans commande (instantané)",
+	"prendre": "prendre(produit) : met le produit dans le panier ; il faut être sur sa case (1 seconde)",
+	"remettre": "remettre() : remet les courses au client, derrière son comptoir, quand tous les produits sont dans le panier (3 secondes)",
 	"scanner": "scanner(case) : la caméra regarde la case (ligne, colonne) et renvoie \"mur\" (un mur, un rayon, un stand, la caisse) ou le temps pour y entrer, en secondes : 1 quand la voie est libre, 2, 5 ou 9 dans la foule (instantané)",
 	"sorties": "sorties() : la liste des sorties du magasin, sous forme de cases (ligne, colonne) (instantané)",
 	"voisins": "voisins(case) : la liste des cases (ligne, colonne) du sol voisines de case, au nord, à l'est, au sud et à l'ouest ; les rayons, les murs, les caisses et les stands n'y sont pas (instantané)",
@@ -322,6 +328,9 @@ func _init(p_level: Dictionary, codes: Dictionary, p_seed: int) -> void:
 		rb["suiveur"] = spec.get("suiveur", false)
 		rb["borne"] = spec.get("borne", false)
 		rb["hop"] = spec.get("hop", false)
+		if spec.has("tablier"):  # (le dessin : les couleurs du tablier et du calot)
+			rb["tablier"] = String(spec.tablier)
+			rb["calot"] = String(spec.get("calot", "#d64541"))
 		rb["cycles"] = int(spec.get("cycles", 1))
 		rb["ech_t"] = -99  # dernier échange de la tour de tri (pour le dessin)
 		rb["ech_j"] = 0
@@ -1040,6 +1049,10 @@ func _client_stage(cl: Dictionary) -> bool:
 						cl.stage = "stand"
 						cl.path = pst
 						return true
+				if level.has("drive"):  # au drive, il avait commandé : il repart sans ses courses, fâché
+					mecontentement += 1
+					cl.fache_until = tick_n + 10
+					events_info.append("Les trois comptoirs du drive étaient pris : un client est reparti sans ses courses.")
 				cl.stage = "sortie"  # (tous les stands sont pris : il repassera)
 				cl.path = _client_path(here, cl.door) + _client_path(cl.door, cl.s_out)
 				return true
@@ -1128,6 +1141,10 @@ func _client_stage(cl: Dictionary) -> bool:
 				return false
 			if int(st.appel_t) < 0:
 				st.appel_t = tick_n
+				if st.drive:  # il a tapé sa liste de courses chez lui : elle s'affiche au comptoir
+					st.commande = _liste_drive(cl)
+					st.pris = []
+					st.prepa = ""
 				cl.phase = "stand"
 				_pause(cl, 1)
 				return false
@@ -1135,6 +1152,9 @@ func _client_stage(cl: Dictionary) -> bool:
 				cl["items"] = int(cl.get("items", 0)) + 1
 				cl["paquet"] = String(st.nom)
 				st.client = -1
+				st.commande = []
+				st.pris = []
+				st.prepa = ""
 				st.appel_t = -1
 				st.servi_t = -1
 				cl.phase = "marche"
@@ -1321,7 +1341,7 @@ func _init_stands() -> void:
 			cells[Vector2i(x0 + i, y0)] = "stand"
 		var mid := x0 + w / 2
 		stands.append({"nom": String(sd.nom), "vitrine": vit, "service": Vector2i(mid, y0 - 1), "devant": Vector2i(mid, y0 + 1),
-			"client": -1, "appel_t": -1, "servi_t": -1})
+			"client": -1, "appel_t": -1, "servi_t": -1, "drive": bool(sd.get("drive", false)), "commande": [], "pris": [], "prepa": ""})
 	var cfg: Dictionary = level.get("foules", {})
 	var zones: Array = cfg.get("zones", [])
 	if zones.is_empty():
@@ -1449,6 +1469,104 @@ func _plan_w() -> int:
 	for row in level.get("plan", []):
 		w = maxi(w, String(row).length())
 	return w
+
+
+## La commande du drive que ce robot prépare ({} s'il n'en a pas).
+func _commande_de(rb: Dictionary) -> Dictionary:
+	for st in stands:
+		if st.drive and String(st.prepa) == String(rb.id) and int(st.servi_t) < 0:
+			return st
+	return {}
+
+
+## La liste de courses d'un client du drive : de 4 à 6 produits différents (tirage à part).
+func _liste_drive(cl: Dictionary) -> Array:
+	var cfg: Dictionary = level.get("drive", {})
+	var noms: Array = Dictionary(cfg.get("produits", {})).keys()
+	noms.sort()
+	var r := RandomNumberGenerator.new()
+	r.seed = hash(String(level.get("id", "")) + ":drive") + 7919 * int(cl.id) + 104729 * int(rng.seed % 1000003)
+	var nb: Array = cfg.get("articles", [4, 6])
+	var k := r.randi_range(int(nb[0]), int(nb[1]))
+	var out: Array = []
+	while out.size() < k and out.size() < noms.size():
+		var nm: String = noms[r.randi_range(0, noms.size() - 1)]
+		if not out.has(nm):
+			out.append(nm)
+	return out
+
+
+## Le préparateur remet la commande : on compare son trajet (pas + produits pris) au meilleur ordre
+## possible depuis la case où il a pris la commande (le fantôme d'Otto essaie tous les ordres).
+func _juger_commande(rb: Dictionary, st: Dictionary) -> void:
+	var tr: Dictionary = rb.get("trajet", {})
+	rb["trajet"] = {}
+	if tr.is_empty():
+		return
+	var prods: Dictionary = level.get("drive", {}).get("produits", {})
+	var pts: Array = [tr.depart]
+	for nm in st.commande:
+		pts.append(Vector2i(int(prods[nm][1]), int(prods[nm][0])))
+	pts.append(st.service)
+	var d := {}  # distances entre les points (parcours en largeur, sans foule)
+	for a in pts:
+		d[a] = _bfs_dist(a)
+	var idx: Array = range(1, pts.size() - 1)
+	var best := {"t": 1 << 30, "ordre": []}
+	_perm_best(idx, [], pts, d, best)
+	var opt := int(best.t) + idx.size()
+	var prevu := int(tr.temps)
+	var marge := int(level.drive.get("marge", 4))
+	var lent := prevu > opt + marge
+	var chemin: Array = [tr.depart]
+	var cur: Vector2i = tr.depart
+	for i in best.ordre:
+		var seg: Array = _chemin_rapide(cur, pts[i], {}).cases
+		chemin += seg.slice(1)
+		cur = pts[i]
+	chemin += Array(_chemin_rapide(cur, st.service, {}).cases).slice(1)
+	rb["dernier"] = {"t": tick_n, "t0": int(tr.t0), "temps": int(tr.temps), "prevu": prevu, "opt": opt, "lent": lent, "bouge": false,
+		"cases": tr.cases, "chemin_opt": chemin, "stand": st.nom}
+	if lent:
+		mecontentement += 1
+		for cl in clients:
+			if int(cl.id) == int(st.client) and cl.state == "actif":
+				cl.fache_until = tick_n + 10
+		events_info.append("Par le trajet de %s, cette commande prenait %d s ; dans le meilleur ordre, %d s. Le client a trouvé le temps long !" % [rb.nom, prevu, opt])
+
+
+func _perm_best(reste: Array, ordre: Array, pts: Array, d: Dictionary, best: Dictionary) -> void:
+	if reste.is_empty():
+		var t := 0
+		var cur: Vector2i = pts[0]
+		for i in ordre:
+			t += int(d[cur].get(pts[i], 1 << 20))
+			cur = pts[i]
+		t += int(d[cur].get(pts[-1], 1 << 20))
+		if t < int(best.t):
+			best.t = t
+			best.ordre = ordre.duplicate()
+		return
+	for k in reste.size():
+		var r2 := reste.duplicate()
+		var x = r2.pop_at(k)
+		_perm_best(r2, ordre + [x], pts, d, best)
+
+
+## Distances (en pas) de a à toutes les cases du sol.
+func _bfs_dist(a: Vector2i) -> Dictionary:
+	var dist := {a: 0}
+	var q: Array = [a]
+	var h := 0
+	while h < q.size():
+		var u: Vector2i = q[h]
+		h += 1
+		for dv in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
+			var v: Vector2i = u + dv
+			if _evac_sol(v) and not dist.has(v):
+				dist[v] = int(dist[u]) + 1
+				q.append(v)
+	return dist
 
 
 ## Le temps d'un chemin (liste de cases, départ compris) avec les coûts de foule f.
@@ -2037,6 +2155,70 @@ func call_api(name: String, args: Array, rb: Dictionary):
 			rb.trajet.temps = int(rb.trajet.temps) + k_a
 			rb.trajet.cases.append(ca)
 			return {"value": null, "cost": k_a}
+		"commande":
+			var en_cours := _commande_de(rb)
+			if not en_cours.is_empty():
+				return PyOps.err("commande() : %s a déjà une commande à préparer, pour le comptoir (%d, %d). Remets-la d'abord avec remettre()." % [rb.nom, en_cours.service.y, en_cours.service.x])
+			var bi := -1
+			for i in stands.size():
+				var sti: Dictionary = stands[i]
+				if sti.drive and int(sti.appel_t) >= 0 and int(sti.servi_t) < 0 and String(sti.prepa) == "" and (bi < 0 or int(sti.appel_t) < int(stands[bi].appel_t)):
+					bi = i
+			if bi < 0:
+				return {"value": null, "cost": 0}
+			stands[bi].prepa = String(rb.id)
+			var here_c := Vector2i(rb.pos, rb.ry)
+			rb["trajet"] = {"depart": here_c, "t0": tick_n, "temps": 0, "cases": [here_c], "foule0": {}}
+			return {"value": PyOps.PyList.new(Array(stands[bi].commande).duplicate()), "cost": 0}
+		"rayons":
+			var dr := {}
+			var prods: Dictionary = level.get("drive", {}).get("produits", {})
+			for nm in prods:
+				dr[String(nm)] = [int(prods[nm][0]), int(prods[nm][1])]
+			return {"value": PyOps.PyDict.new(dr), "cost": 0}
+		"comptoir":
+			var stc := _commande_de(rb)
+			if stc.is_empty():
+				return {"value": null, "cost": 0}
+			return {"value": [stc.service.y, stc.service.x], "cost": 0}
+		"prendre":
+			var stp := _commande_de(rb)
+			var nmp := String(args[0]) if typeof(args[0]) == TYPE_STRING else ""
+			var prods2: Dictionary = level.get("drive", {}).get("produits", {})
+			if nmp == "" or not prods2.has(nmp):
+				return PyOps.err("prendre(produit) : « %s » n'est pas un produit du magasin. Les produits sont les clés de rayons()." % PyOps.py_str(args[0]))
+			if stp.is_empty():
+				return PyOps.err("prendre(\"%s\") : %s n'a pas de commande. Prends-en une avec commande()." % [nmp, rb.nom])
+			if not Array(stp.commande).has(nmp):
+				return PyOps.err("prendre(\"%s\") : ce produit n'est pas dans la commande du client." % nmp)
+			if Array(stp.pris).has(nmp):
+				return PyOps.err("prendre(\"%s\") : il est déjà dans le panier." % nmp)
+			var cp := Vector2i(int(prods2[nmp][1]), int(prods2[nmp][0]))
+			if Vector2i(rb.pos, rb.ry) != cp:
+				return PyOps.err("prendre(\"%s\") : %s est en (%d, %d), et ce produit se prend en (%d, %d)." % [nmp, rb.nom, rb.ry, rb.pos, cp.y, cp.x])
+			stp.pris.append(nmp)
+			rb["pris_t"] = tick_n
+			rb["pris_nom"] = nmp
+			if rb.get("trajet", {}).has("temps"):
+				rb.trajet.temps = int(rb.trajet.temps) + 1
+			return {"value": null, "cost": 1}
+		"remettre":
+			var str_ := _commande_de(rb)
+			if str_.is_empty():
+				return PyOps.err("remettre() : %s n'a pas de commande à remettre. Prends-en une avec commande()." % rb.nom)
+			if Vector2i(rb.pos, rb.ry) != str_.service:
+				return PyOps.err("remettre() : il faut être derrière le comptoir du client, en (%d, %d) : c'est ce que donne comptoir()." % [str_.service.y, str_.service.x])
+			var manque: Array = []
+			for nm2 in str_.commande:
+				if not Array(str_.pris).has(nm2):
+					manque.append(String(nm2))
+			if not manque.is_empty():
+				return PyOps.err("remettre() : il manque %s dans le panier." % ", ".join(manque))
+			str_.servi_t = tick_n
+			stands_servis += 1
+			rb["sert_t"] = tick_n
+			_juger_commande(rb, str_)
+			return {"value": null, "cost": STAND_SERVICE}
 		"scanner":
 			var cs = _evac_case(args[0])
 			if cs == null:

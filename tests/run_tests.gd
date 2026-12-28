@@ -36,6 +36,7 @@ func _init() -> void:
 	test_stands()
 	test_partage_communes()
 	test_libre()
+	test_drive()
 	print("")
 	print("=== %d tests réussis, %d échecs ===" % [passed, fails])
 	quit(1 if fails > 0 else 0)
@@ -401,13 +402,14 @@ func test_levels() -> void:
 			ok(lv.solutions.has(spec.id), "niveau/%s/solution du robot %s" % [id, spec.id])
 		var wins := 0
 		var first_loss := ""
-		for s in range(1, 61):
+		var ng := int(lv.get("graines_test", 60))  # (le drive : une journée coûte cher à simuler)
+		for s in range(1, ng + 1):
 			var w := play(lv, compiled, s)
 			if w.status == "victoire":
 				wins += 1
 			elif first_loss == "":
 				first_loss = "graine %d : %s %s" % [s, w.status, w.message]
-		ok(wins == 60, "niveau/%s/solution gagne sur 60 graines" % id, "(%d/60) %s" % [wins, first_loss])
+		ok(wins == ng, "niveau/%s/solution gagne sur %d graines" % [id, ng], "(%d/%d) %s" % [wins, ng, first_loss])
 		# le code de départ ne doit jamais produire d'erreur : la partie se termine par victoire ou défaite
 		var start_code := {"#communes": lv.get("communes_initial", "")}
 		for spec in lv.robots:
@@ -430,7 +432,7 @@ func test_levels() -> void:
 			if play(lv, idle, s).status == "victoire":
 				idle_wins += 1
 		ok(idle_wins < 60, "niveau/%s/ne rien faire ne suffit pas" % id, "(%d/60 victoires sans rien faire)" % idle_wins)
-		print("niveau %s : solution %d/60, robots inactifs %d/60" % [id, wins, idle_wins])
+		print("niveau %s : solution %d/%d, robots inactifs %d/60" % [id, wins, ng, idle_wins])
 
 
 ## Une erreur ne stoppe pas le jeu : le robot est hors service (HS) et n'arrête plus personne.
@@ -855,4 +857,43 @@ func test_libre() -> void:
 	var w4 := play(lib4.niveau(), {"robo1": []}, 3)
 	var b4: Dictionary = lib4.fin_journee(w4)
 	ok(int(b4.demain) < 12, "libre/un magasin sale fait fuir les clients", str(b4))
+
+
+## Le drive : prendre les produits dans l'ordre de la liste, ou toujours le plus proche, ne suffit pas.
+func test_drive() -> void:
+	var lv := load_level("drive")
+	var debut := "while len(plan) < 16 * 18:\n    attendre(1)\ncases = rayons()\n"
+	var liste := debut + "while True:\n    liste = commande()\n    if liste == None:\n        attendre(1)\n    else:\n        for p in liste:\n            aller_a(cases[p])\n            prendre(p)\n        aller_a(comptoir())\n        remettre()\n"
+	var proche := debut + "while True:\n    liste = commande()\n    if liste == None:\n        attendre(1)\n    else:\n        reste = []\n        for p in liste:\n            reste.append(p)\n        while len(reste) > 0:\n            ici = distances_depuis(position())\n            k = 0\n            for i in range(len(reste)):\n                if ici[cases[reste[i]]] < ici[cases[reste[k]]]:\n                    k = i\n            p = reste.pop(k)\n            aller_a(cases[p])\n            prendre(p)\n        aller_a(comptoir())\n        remettre()\n"
+	for cas in [[liste, "dans l'ordre de la liste"], [proche, "toujours le plus proche"]]:
+		var srcs := {"pic": cas[0], "poc": cas[0], "cam": lv.solutions.cam}
+		var c := compile_all(lv, srcs)
+		var wins := 0
+		for sd in range(1, 5):
+			if play(lv, c, sd).status == "victoire":
+				wins += 1
+		ok(wins == 0, "drive/%s : perd" % cas[1], "(%d/4 victoires)" % wins)
+	# erreurs : sans commande, mauvais produit, mauvaise case, panier incomplet, deux commandes
+	var cas_err := [
+		["prendre(\"lait\")\n", "pas de commande"],
+		[debut + "while commande() == None:\n    attendre(1)\nprendre(\"caviar\")\n", "pas un produit du magasin"],
+		[debut + "l = None\nwhile l == None:\n    l = commande()\n    attendre(1)\nprendre(l[0])\n", "ce produit se prend en"],
+		[debut + "l = None\nwhile l == None:\n    l = commande()\n    attendre(1)\naller_a(comptoir())\nremettre()\n", "il manque"],
+		[debut + "l = None\nwhile l == None:\n    l = commande()\n    attendre(1)\ncommande()\n", "déjà une commande"],
+	]
+	for ce in cas_err:
+		var cc := compile_all(lv, {"pic": ce[0], "poc": "", "cam": lv.solutions.cam})
+		var w := World.new(lv, cc, 2)
+		var g := 0
+		while w.status == "en_cours" and w.robots[0].vm.error.is_empty() and g < 400:
+			w.tick()
+			g += 1
+		ok(String(w.robots[0].vm.error.get("msg", "")).contains(ce[1]), "drive/erreur : " + ce[1], str(w.robots[0].vm.error))
+	# le fantôme d'Otto essaie tous les ordres : sur une commande connue, il trouve le meilleur
+	var w2 := World.new(lv, {}, 1)
+	var st: Dictionary = w2.stands[0]
+	st.commande = ["lait", "savon", "riz", "farine"]
+	var rbx := {"id": "x", "nom": "X", "trajet": {"depart": st.service, "t0": 0, "temps": 1000, "cases": [st.service], "foule0": {}}}
+	w2._juger_commande(rbx, st)
+	ok(rbx.dernier.lent and int(rbx.dernier.opt) > 0 and Array(rbx.dernier.chemin_opt).size() >= int(rbx.dernier.opt) - 4, "drive/meilleur ordre", str([rbx.dernier.opt, Array(rbx.dernier.chemin_opt).size()]))
 
