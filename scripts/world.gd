@@ -2842,7 +2842,7 @@ func _end_store() -> void:
 			message = "Le sol est impeccable !"
 		elif duree > 0 and tick_n >= duree:
 			status = "defaite"
-			message = "C'est l'heure de l'ouverture et il reste des taches ! Ne frotte que là où c'est sale." if store else "Le temps est écoulé : il reste des taches."
+			message = "C'est l'heure de l'ouverture et il reste des taches !" if store else "Le temps est écoulé : il reste des taches."
 	elif duree > 0 and tick_n >= closing_tick():
 		# fermeture des portes (« fermeture », par défaut l'heure de fin) : on ne fait plus entrer
 		# personne, et la journée ne finit que quand le dernier client est sorti (garde-fou : deux
