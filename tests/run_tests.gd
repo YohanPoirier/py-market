@@ -7,6 +7,8 @@ const Libre = preload("res://scripts/libre.gd")
 const VM = preload("res://scripts/vm.gd")
 const World = preload("res://scripts/world.gd")
 const Etapes = preload("res://scripts/etapes.gd")
+const Debogueur = preload("res://scripts/debogueur.gd")
+const PyOps = preload("res://scripts/pyops.gd")
 
 const ALL_SYNTAX := ["boucle_while", "conditions", "variables", "arithmetique", "boucle_for", "fonctions", "listes", "dictionnaires"]
 const ALL_BUILTINS := ["print", "range", "abs", "min", "max", "int", "str", "len"]
@@ -20,6 +22,7 @@ func _init() -> void:
 	test_errors()
 	test_gating()
 	test_levels()
+	test_debogueur()
 	test_produit()
 	test_caisses()
 	test_fin_journee()
@@ -947,3 +950,50 @@ func test_mauvaises() -> void:
 				errs.append("%s : %s" % [rb.nom, rb.vm.error.get("msg", "")])
 		ok(errs.is_empty(), "mauvaise/%s : sans erreur à l'exécution" % id, str(errs))
 
+
+
+## Mode débogage : avancer pas à pas (en continuant la journée) donne exactement la même journée que
+## la rejouer depuis le début jusqu'à la même étape, et que la jouer sans arrêt.
+func test_debogueur() -> void:
+	for cas in [["caisse_somme", "bip", true], ["stands_plan", "hop", false], ["tuto#6", "robo", false]]:
+		var lv := load_level(cas[0])
+		var srcs: Dictionary = lv.solutions.duplicate()
+		if cas[2]:
+			for rid in lv.test_mauvaise.robots:
+				srcs[rid] = lv.test_mauvaise.robots[rid]
+		var spec := {}
+		for sp in lv.robots:
+			if sp.id == cas[1]:
+				spec = sp
+		var com := String(lv.get("solution_communes", "")) if lv.get("communes", false) else ""
+		var res := Interp.compile_robot(lv, spec, srcs[cas[1]], "", com)
+		var comp := compile_all(lv, srcs)
+		var d := Debogueur.new(lv, comp, 3, cas[1], int(res.nlib), int(res.nlib) + int(res.get("ncom", 0)) + int(res.ned))
+		d.faire_journal()
+		var w_ref := play(lv, comp, 3)
+		ok(d.journal.size() > 10 and d.fin_statut == w_ref.status, "débogage/%s : journal complet" % cas[0], "%d étapes, %s / %s" % [d.journal.size(), d.fin_statut, w_ref.status])
+		var pas: Array = []
+		var n: int = mini(d.journal.size(), 400)
+		for k in n:
+			var w = d.monde_a(k)
+			pas.append(_etat_dbg(w, cas[1]))
+		var ecarts := 0
+		for k in [0, 1, n / 3, n / 2, n - 1]:
+			var d2 := Debogueur.new(lv, comp, 3, cas[1], d.lo, d.hi)
+			d2.journal = d.journal
+			if _etat_dbg(d2.monde_a(k), cas[1]) != pas[k]:
+				ecarts += 1
+		ok(ecarts == 0, "débogage/%s : avancer = rejouer depuis le début" % cas[0], "%d écarts" % ecarts)
+		var wf = d.monde_a(d.journal.size())
+		ok(wf.status == w_ref.status and wf.tick_n == w_ref.tick_n and wf.mecontentement == w_ref.mecontentement, "débogage/%s : même fin de journée" % cas[0], "%s %d %d / %s %d %d" % [wf.status, wf.tick_n, wf.mecontentement, w_ref.status, w_ref.tick_n, w_ref.mecontentement])
+
+
+func _etat_dbg(w, rid: String) -> String:
+	var vm = null
+	for rb in w.robots:
+		if rb.id == rid:
+			vm = rb.vm
+	var v := []
+	for key in vm.vars:
+		v.append([key, PyOps._repr(vm.vars[key])])
+	return str([w.tick_n, w.mecontentement, vm.pc, v, w.clients.map(func(c): return [c.x, c.ry, c.state])])

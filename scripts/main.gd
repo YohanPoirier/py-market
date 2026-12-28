@@ -12,6 +12,9 @@ const World = preload("res://scripts/world.gd")
 const TitleScreen = preload("res://scripts/title_screen.gd")
 const Libre = preload("res://scripts/libre.gd")
 const Etapes = preload("res://scripts/etapes.gd")
+const Debogueur = preload("res://scripts/debogueur.gd")
+const PyOps = preload("res://scripts/pyops.gd")
+const DBG_LINE := Color(0.95, 0.70, 0.20, 0.30)  # la ligne que le robot va exécuter (mode débogage)
 ## Écran d'accueil : "caisse" (gros plan sur une caisse, le menu est le ticket), "facade" (la rue au
 ## petit matin, le menu est la liste de courses) ou "entrepot" (l'ancien écran).
 const ACCUEIL := "facade"
@@ -94,6 +97,16 @@ var clock_label: Label
 var btn_run: Button
 var btn_stop: Button
 var time_bar: Control
+# mode débogage
+var dbg = null  # le Debogueur en cours, ou null
+var dbg_k := 0  # l'étape montrée
+var dbg_bar: HBoxContainer
+var dbg_info: Label
+var dbg_heure: LineEdit
+var dbg_btn: Button  # l'icône (la coccinelle) qui ouvre le mode
+var dbg_bulle: PanelContainer = null  # la valeur d'une variable cliquée
+var dbg_bulle_txt: Label
+var derniere_graine := -1  # la journée du dernier lancement (c'est elle qu'on débogue)
 var fiche: PanelContainer = null  # la fiche du client cliqué
 var fiche_txt: RichTextLabel
 var speed_btn: Button
@@ -703,6 +716,15 @@ func _build_bottom_bar() -> void:
 	attack_menu.id_pressed.connect(_on_attack_chosen)
 	attack_btn.pressed.connect(func(): _popup_above(attack_btn, attack_menu))
 	run_box.add_child(attack_btn)
+	attack_btn.visible = false  # (retour de Yohan : rejouer d'anciennes journées nuit à la lisibilité ; le mode débogage le remplace)
+	# le mode débogage : une petite coccinelle
+	dbg_btn = Button.new()
+	dbg_btn.icon = _bug_icon()
+	dbg_btn.custom_minimum_size = Vector2(46, 46)
+	dbg_btn.tooltip_text = "Mode débogage : rejouer la journée ligne par ligne"
+	_apply_colors(dbg_btn, Color(0.42, 0.24, 0.48))
+	dbg_btn.pressed.connect(func(): _dbg_ouvrir())
+	run_box.add_child(dbg_btn)
 	btn_stop = _styled_button("■  Arrêter", Color(0.45, 0.20, 0.20))
 	btn_stop.custom_minimum_size = Vector2(120, 46)
 	btn_stop.pressed.connect(_on_stop)
@@ -733,7 +755,42 @@ func _build_bottom_bar() -> void:
 	time_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	time_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	time_bar.draw.connect(_draw_time_bar)
+	# la barre du mode débogage (à la place de Lancer et de la vitesse)
+	dbg_bar = HBoxContainer.new()
+	dbg_bar.add_theme_constant_override("separation", 6)
+	dbg_bar.visible = false
+	bh.add_child(dbg_bar)
+	var mk := func(txt: String, tip: String, f: Callable, col := Color(0.20, 0.38, 0.62)) -> Button:
+		var b := Button.new()
+		b.text = txt
+		b.tooltip_text = tip
+		b.custom_minimum_size = Vector2(0, 46)
+		b.add_theme_font_size_override("font_size", 15)
+		_apply_colors(b, col)
+		b.pressed.connect(f)
+		dbg_bar.add_child(b)
+		return b
+	mk.call("  ✕  ", "Quitter le mode débogage", func(): _dbg_fermer(), Color(0.42, 0.24, 0.48))
+	mk.call("◀ Reculer", "Revenir à la ligne d'avant", func(): _dbg_aller(dbg_k - 1))
+	mk.call("Avancer ▶", "Exécuter la ligne surlignée (en entrant dans les fonctions appelées)", func(): _dbg_aller(dbg_k + 1))
+	mk.call("Par-dessus", "Exécuter la ligne surlignée d'un coup, sans entrer dans les fonctions qu'elle appelle", func(): _dbg_aller(dbg.par_dessus(dbg_k)))
+	mk.call("Sortir", "Finir la fonction en cours et revenir à la ligne qui l'a appelée", func(): _dbg_aller(dbg.sortir(dbg_k)))
+	mk.call("Continuer ▶▶", "Aller jusqu'au prochain point d'arrêt (clic dans la marge, à gauche des numéros de ligne), ou jusqu'à la fin", func(): _dbg_aller(dbg.jusqu_a(dbg_k, _dbg_points())))
+	dbg_heure = LineEdit.new()
+	dbg_heure.placeholder_text = "Aller à…"
+	dbg_heure.tooltip_text = "Aller à une heure (puis Entrée) ; on peut aussi cliquer sur la barre de l'heure"
+	dbg_heure.custom_minimum_size = Vector2(84, 46)
+	dbg_heure.text_submitted.connect(func(t: String): _dbg_aller_heure(t))
+	dbg_bar.add_child(dbg_heure)
 	bh.add_child(time_bar)
+	time_bar.gui_input.connect(_time_bar_input)
+	dbg_info = Label.new()
+	dbg_info.add_theme_font_size_override("font_size", 13)
+	dbg_info.add_theme_color_override("font_color", Color(0.86, 0.88, 0.93))
+	dbg_info.custom_minimum_size = Vector2(120, 0)
+	dbg_info.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	dbg_info.visible = false
+	bh.add_child(dbg_info)
 	_rebuild_attack_menu()
 
 
@@ -807,6 +864,247 @@ func _on_speed_chosen(id: int) -> void:
 
 
 # ---------- attaques ----------
+
+# ---------- mode débogage ----------
+
+func _bug_icon() -> Texture2D:
+	var svg := """<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24">
+<g stroke="white" stroke-width="1.8" stroke-linecap="round" fill="none">
+<line x1="4" y1="9" x2="7.5" y2="11"/><line x1="20" y1="9" x2="16.5" y2="11"/>
+<line x1="3.5" y1="15" x2="7" y2="15"/><line x1="20.5" y1="15" x2="17" y2="15"/>
+<line x1="5" y1="21" x2="8" y2="18.5"/><line x1="19" y1="21" x2="16" y2="18.5"/>
+<line x1="9.5" y1="4" x2="10.8" y2="6.5"/><line x1="14.5" y1="4" x2="13.2" y2="6.5"/></g>
+<ellipse cx="12" cy="14" rx="5.2" ry="6.6" fill="white"/>
+<circle cx="12" cy="7.6" r="2.6" fill="white"/>
+<line x1="12" y1="8" x2="12" y2="20.4" stroke="#6b3d7a" stroke-width="1.3"/>
+<circle cx="10" cy="13" r="1" fill="#6b3d7a"/><circle cx="14" cy="16" r="1" fill="#6b3d7a"/></svg>"""
+	var img := Image.new()
+	img.load_svg_from_string(svg)
+	return ImageTexture.create_from_image(img)
+
+
+## Ouvre le mode débogage sur la journée du dernier lancement (ou une nouvelle), en suivant le robot
+## dont l'éditeur est ouvert (sinon le premier qu'on programme).
+func _dbg_ouvrir() -> void:
+	_close_modal()
+	if running:
+		_stop()
+	_save_editors()
+	var lv: Dictionary = levels[cur]
+	var rid := open_robot if open_robot != "" and open_robot != COMMUNES and editors.has(open_robot) and not fixed.get(open_robot, false) else ""
+	if rid == "":
+		for spec in lv.get("robots", []):
+			if editors.has(spec.id) and not fixed.get(spec.id, false):
+				rid = spec.id
+				break
+	if rid == "":
+		return
+	var compiled := _compiler(true)
+	if compiled.get(rid) == null:
+		_log("[color=tomato]Mode débogage : le programme de %s ne compile pas (voir l'erreur ci-dessus).[/color]" % _robot_name(rid))
+		_set_out(true)
+		return
+	if derniere_graine < 0:
+		derniere_graine = test_graine if test_graine >= 0 else _new_attack_id()
+	var o: Dictionary = offs[rid]
+	dbg = Debogueur.new(lv, compiled, derniere_graine, rid, int(o.nlib), int(o.nlib) + int(o.get("ncom", 0)) + int(o.ned))
+	dbg.faire_journal()
+	if dbg.journal.is_empty():
+		_log("[color=#f5c96b]Mode débogage : %s n'exécute aucune ligne.[/color]" % _robot_name(rid))
+		dbg = null
+		return
+	_open_editor(rid)
+	_dbg_barre(true)
+	_dbg_aller(0)
+
+
+func _dbg_fermer() -> void:
+	if dbg == null:
+		return
+	dbg = null
+	_dbg_bulle_cacher()
+	_dbg_barre(false)
+	_clear_marks()
+	var lv_view: Dictionary = levels[cur].duplicate()
+	lv_view["apercu"] = true  # (le magasin au repos, comme au choix du niveau)
+	world = World.new(lv_view, {}, 0)
+	view.world = world
+	_update_run_label(false)
+	view.queue_redraw()
+
+
+func _dbg_barre(on: bool) -> void:
+	btn_run.get_parent().visible = not on
+	speed_btn.visible = not on
+	dbg_bar.visible = on
+	dbg_info.visible = on
+	time_bar.mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
+	time_bar.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if on else Control.CURSOR_ARROW
+	for id in views:
+		var e: CodeEdit = views[id]
+		e.gutters_draw_breakpoints_gutter = on
+
+
+## Montre l'étape k : la journée rejouée jusque-là, la ligne que le robot va exécuter surlignée (dans son
+## programme ou dans les fonctions communes), les sorties de la journée jusqu'à cet instant.
+func _dbg_aller(k: int) -> void:
+	if dbg == null:
+		return
+	k = clampi(k, 0, dbg.journal.size())
+	dbg_k = k
+	_dbg_bulle_cacher()
+	world = dbg.monde_a(k)
+	view.world = world
+	view.alpha = 1.0
+	if dbg.rejoue:  # la journée a été rejouée depuis le début : ses sorties aussi
+		console.clear()
+		_reset_out_count()
+	_clear_marks()
+	_drain_prints()
+	var fin: bool = k >= dbg.journal.size()
+	var rid: String = dbg.rid
+	if not fin:
+		var line := int(dbg.journal[k][0])
+		var lc := _locate(rid, line)
+		if String(lc[0]).ends_with("#com"):  # on suit l'appel dans l'onglet des fonctions communes
+			if open_robot != COMMUNES:
+				_open_editor(COMMUNES)
+		elif open_robot != rid:
+			_open_editor(rid)
+		last_robot = rid
+		_mark_line(rid, line, DBG_LINE)
+		var e: CodeEdit = views.get(String(lc[0]))
+		if e != null:
+			e.set_caret_line(int(lc[1]) - 1)
+			e.center_viewport_to_caret()
+	var h := _hhmm(world.heure(float(world.tick_n)))
+	if fin:
+		var st: String = {"victoire": "Victoire", "defaite": "Échec", "coupe": "(journée trop longue : arrêtée)"}.get(dbg.fin_statut, "Fin")
+		dbg_info.text = "Fin de la journée — %s\n%s" % [st, h]
+	else:
+		dbg_info.text = "Étape %d / %d\n%s" % [k + 1, dbg.journal.size(), h]
+	view.queue_redraw()
+	mec_gauge.queue_redraw()
+	_update_clock()
+
+
+## Les points d'arrêt (lignes cliquées dans la marge) du robot suivi, en lignes globales.
+func _dbg_points() -> Array:
+	var out: Array = []
+	if dbg == null:
+		return out
+	var o: Dictionary = offs[dbg.rid]
+	var e: CodeEdit = views.get(dbg.rid)
+	if e != null:
+		for l in e.get_breakpointed_lines():
+			out.append(int(l) + 1 + int(o.nlib) + int(o.get("ncom", 0)))
+	var ce: CodeEdit = views.get(COMMUNES)
+	if ce != null:
+		for l in ce.get_breakpointed_lines():
+			out.append(int(l) + 1 + int(o.nlib))
+	return out
+
+
+func _dbg_aller_heure(t: String) -> void:
+	if dbg == null:
+		return
+	var m := RegEx.create_from_string("^\\s*(\\d{1,2})\\s*(?:h|:)?\\s*(\\d{0,2})\\s*$").search(t.to_lower())
+	if m == null:
+		dbg_heure.text = ""
+		dbg_heure.placeholder_text = "ex. 10 h 30"
+		return
+	dbg_heure.text = ""
+	var hh := float(m.get_string(1)) + (float(m.get_string(2)) / 60.0 if m.get_string(2) != "" else 0.0)
+	_dbg_aller(dbg.au_tick(_tick_de_heure(hh)))
+	dbg_heure.release_focus()
+
+
+func _tick_de_heure(hh: float) -> int:
+	var h: Array = levels[cur].get("heures", [8.0, 20.0])
+	var d := float(levels[cur].get("duree", 0))
+	if d <= 0.0 or float(h[1]) <= float(h[0]):
+		return 0
+	return int(ceil(d * (hh - float(h[0])) / (float(h[1]) - float(h[0])))) + 1
+
+
+## Mode débogage : un clic (ou un glissé) sur la barre de l'heure y amène la journée.
+func _time_bar_input(ev: InputEvent) -> void:
+	if dbg == null:
+		return
+	var press: bool = ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and not ev.pressed
+	if not press:
+		return
+	var r := Rect2(Vector2(10, 21), Vector2(time_bar.size.x - 20, 11))
+	var f := clampf((ev.position.x - r.position.x) / r.size.x, 0.0, 1.0)
+	var lv: Dictionary = levels[cur]
+	var h: Array = lv.get("heures", [8.0, 20.0])
+	_dbg_aller(dbg.au_tick(_tick_de_heure(lerpf(float(h[0]), float(h[1]), f))))
+
+
+## Clic sur un nom dans l'éditeur, en mode débogage : sa valeur à cet instant (variable du robot suivi :
+## celle de la fonction en cours, sinon globale ; ou une variable partagée).
+func _dbg_clic_editeur(e: CodeEdit, ev: InputEvent) -> void:
+	if dbg == null or not (ev is InputEventMouseButton) or ev.button_index != MOUSE_BUTTON_LEFT or not ev.pressed:
+		return
+	var mot := e.get_word_at_pos(ev.position)
+	if mot == "" or not RegEx.create_from_string("^[A-Za-z_][A-Za-z_0-9]*$").search(mot):
+		_dbg_bulle_cacher()
+		return
+	var vm = null
+	for rb in world.robots:
+		if rb.id == dbg.rid:
+			vm = rb.vm
+	if vm == null:
+		return
+	var txt := ""
+	if vm.vars.has(mot):
+		txt = "%s = %s" % [mot, PyOps._repr(vm.vars[mot])]
+	elif not vm.frames.is_empty() and vm.globals_.has(mot):
+		txt = "%s = %s   (variable du programme principal)" % [mot, PyOps._repr(vm.globals_[mot])]
+	elif world.partage.has(mot):
+		txt = "%s = %s   (variable partagée)" % [mot, PyOps._repr(world.partage[mot])]
+	elif vm.funcs.has(mot) or World.API_ARITY.has(mot) or ["range", "len", "print", "abs", "min", "max", "int", "str"].has(mot):
+		txt = "%s : une fonction" % mot
+	elif ["for", "in", "if", "elif", "else", "while", "def", "return", "and", "or", "not", "True", "False", "None", "pass", "break", "continue"].has(mot):
+		_dbg_bulle_cacher()
+		return
+	else:
+		txt = "%s : pas (encore) de valeur ici" % mot
+	if txt.length() > 400:
+		txt = txt.substr(0, 400) + "…"
+	_dbg_bulle_montrer(txt, e.get_global_transform() * ev.position)
+
+
+func _dbg_bulle_montrer(txt: String, at: Vector2) -> void:
+	if dbg_bulle == null:
+		dbg_bulle = PanelContainer.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.99, 0.95, 0.82)
+		sb.border_color = Color(0.85, 0.62, 0.20)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(6)
+		sb.set_content_margin_all(7)
+		dbg_bulle.add_theme_stylebox_override("panel", sb)
+		dbg_bulle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dbg_bulle_txt = Label.new()
+		dbg_bulle_txt.add_theme_color_override("font_color", Color(0.15, 0.12, 0.08))
+		dbg_bulle_txt.add_theme_font_size_override("font_size", 15)
+		dbg_bulle_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		dbg_bulle.add_child(dbg_bulle_txt)
+		add_child(dbg_bulle)
+	dbg_bulle_txt.text = txt
+	var tw: float = dbg_bulle_txt.get_theme_font("font").get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	dbg_bulle_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if tw > 420.0 else TextServer.AUTOWRAP_OFF
+	dbg_bulle_txt.custom_minimum_size = Vector2(420.0 if tw > 420.0 else 0.0, 0)
+	dbg_bulle.visible = true
+	dbg_bulle.reset_size()
+	dbg_bulle.position = at + Vector2(8, 14)
+
+
+func _dbg_bulle_cacher() -> void:
+	if dbg_bulle != null:
+		dbg_bulle.visible = false
+
 
 func _new_attack_id() -> int:
 	return randi() % 100000
@@ -1352,6 +1650,8 @@ func _make_editor() -> CodeEdit:
 	e.code_completion_requested.connect(func(): _complete(e))
 	e.text_changed.connect(func(): _maybe_complete(e))
 	e.text_changed.connect(func(): if running: _stop())  # sans bouton Arrêter : on corrige, ça s'arrête
+	e.text_changed.connect(func(): if dbg != null: _dbg_fermer())  # (le débogage montrait l'ancien programme)
+	e.gui_input.connect(func(ev: InputEvent): _dbg_clic_editeur(e, ev))
 	e.visible = false
 	return e
 
@@ -1572,6 +1872,8 @@ func _show_modal(kind: String) -> void:
 				body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				body.custom_minimum_size = Vector2(MODAL_W - 20, 0)
 				modal_box.add_child(body)
+			if result_info.title == "Échec":  # comprendre ce qui s'est passé : rejouer cette journée ligne par ligne
+				modal_box.add_child(_modal_button("Déboguer cette journée", func(): _dbg_ouvrir()))
 			if result_info.get("etape_suivante", false):
 				modal_box.add_child(_modal_button("Étape suivante", func(): _aller_etape(cur, int(levels[cur].etape) + 1); _save_progress(); _select_level(cur)))
 			if result_info.next:
@@ -1741,6 +2043,7 @@ func _select_level(idx: int) -> void:
 	_hide_title()
 	_save_editors()
 	_stop()
+	_dbg_fermer()
 	_fiche_client(-1)
 	cur = idx
 	var lv: Dictionary = levels[cur]
@@ -2034,14 +2337,10 @@ func _do_reset_code() -> void:
 
 # ---------- exécution ----------
 
-func _on_run() -> void:
+## Compile le programme de chaque robot (avec les fonctions communes). Avec signaler, les erreurs
+## de compilation vont dans les sorties et leur ligne est surlignée.
+func _compiler(signaler: bool) -> Dictionary:
 	var lv: Dictionary = levels[cur]
-	_close_modal()
-	_save_editors()
-	_save_progress()
-	_clear_marks()
-	console.clear()
-	_reset_out_count()
 	var compiled := {}
 	var mem_limit := int(lv.get("memoire", 0))
 	var com_txt := String(editors[COMMUNES].text) if editors.has(COMMUNES) else ""
@@ -2059,11 +2358,28 @@ func _on_run() -> void:
 			res = {"ok": false, "line": int(offs[id].nlib) + 1, "msg": "Mémoire pleine : le programme fait %d caractères, le robot n'en retient que %d. Raccourcis-le (une boucle peut aider)." % [Interp.chars_used(editors[id].text), mem_limit]}
 		if not res.ok:
 			# le jeu ne s'arrête pas : ce robot est simplement hors service (HS)
-			_log("[color=tomato]%s — %s : %s[/color]" % [_robot_name(id), _where(id, res.line), _esc(res.msg)])
-			_mark_line(id, res.line, ERROR_LINE)
+			if signaler:
+				_log("[color=tomato]%s — %s : %s[/color]" % [_robot_name(id), _where(id, res.line), _esc(res.msg)])
+				_mark_line(id, res.line, ERROR_LINE)
 			compiled[id] = null
 		else:
 			compiled[id] = res.code
+	return compiled
+
+
+func _on_run() -> void:
+	var lv: Dictionary = levels[cur]
+	if dbg != null:
+		dbg = null
+		_dbg_bulle_cacher()
+		_dbg_barre(false)
+	_close_modal()
+	_save_editors()
+	_save_progress()
+	_clear_marks()
+	console.clear()
+	_reset_out_count()
+	var compiled := _compiler(true)
 	var list := _level_attacks()
 	var attack: int
 	var number: int
@@ -2076,6 +2392,7 @@ func _on_run() -> void:
 		list.append(attack)
 		number = list.size()
 		_rebuild_attack_menu()
+	derniere_graine = attack
 	world = World.new(lv, compiled, attack)
 	view.world = world
 	view.alpha = 1.0

@@ -2915,20 +2915,31 @@ func heure(t: float) -> float:
 	return lerpf(float(h[0]), float(h[1]), maxf(t / d, 0.0))  # après la fermeture, l'heure continue
 
 
+## (Mode débogage) Si la VM d'un robot s'arrête au milieu de son tour, le tick s'interrompt là et
+## reprend au même endroit à l'appel suivant : la journée se déroule exactement comme sans arrêt.
+var tick_suspendu := -1
+
+
 func tick() -> void:
 	if status != "en_cours":
 		return
-	tick_n += 1
-	if not scan_seq.is_empty() or not scan_seq_prev.is_empty():
-		scan_seq_prev = scan_seq
-		scan_seq = []
-	if not foule_zones.is_empty():
-		_maj_foule()
-	for rb in robots:
-		rb.prev = rb.pos
-		rb.pry = rb.ry
-		rb.stun = false
-	for rb in robots:
+	var i0 := 0
+	if tick_suspendu >= 0:
+		i0 = tick_suspendu
+		tick_suspendu = -1
+	else:
+		tick_n += 1
+		if not scan_seq.is_empty() or not scan_seq_prev.is_empty():
+			scan_seq_prev = scan_seq
+			scan_seq = []
+		if not foule_zones.is_empty():
+			_maj_foule()
+		for rb in robots:
+			rb.prev = rb.pos
+			rb.pry = rb.ry
+			rb.stun = false
+	for ir in range(i0, robots.size()):
+		var rb: Dictionary = robots[ir]
 		if rb.hs:
 			continue
 		var vm = rb.vm
@@ -2943,6 +2954,9 @@ func tick() -> void:
 					break
 		else:
 			vm.step()
+			if vm.dbg_arrete:  # (débogage) arrêt au milieu de son tour : la suite du tick attendra
+				tick_suspendu = ir
+				return
 		if not vm.error.is_empty():
 			# une erreur ne stoppe pas la partie : ce robot-là est simplement hors service
 			rb.hs = true

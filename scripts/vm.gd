@@ -30,6 +30,19 @@ var thinking := false  # vrai si, ce tick, la réflexion a pris le pas sur une a
 var budget := 200  # seuil de réflexion gratuite (instructions par tick), fixé par le niveau
 var last_line := 0
 var robot_ref = null  # le robot (dictionnaire du monde) qui exécute cette VM
+# mode débogage : une « étape » est l'arrivée sur une nouvelle ligne visible du joueur (son programme
+# ou les fonctions communes : lignes globales dans ]dbg_lo, dbg_hi]). La VM s'arrête AVANT d'exécuter
+# l'étape numéro dbg_stop (comptée de 0) ; avec dbg_journal, elle note chaque étape [ligne, profondeur
+# d'appel, tick] sans s'arrêter.
+var dbg_stop := -1
+var dbg_journal := false
+var dbg_log: Array = []
+var dbg_lo := 0
+var dbg_hi := 0
+var dbg_count := 0
+var dbg_prev := -1
+var dbg_arrete := false
+var dbg_n_reprise := -1  # (arrêt au milieu d'un tick : les instructions déjà faites ce tick-là)
 
 
 ## Un nom de fonction utilisé sans parenthèses (« avancer », « x = lire_pile », « print(len) »).
@@ -60,19 +73,34 @@ func _fail(msg: String) -> void:
 
 
 func step() -> void:
-	if done or not error.is_empty():
-		return
-	thinking = false
-	if wait > 0:
-		wait -= 1
+	if done or not error.is_empty() or dbg_arrete:
 		return
 	var n := 0
+	if dbg_n_reprise >= 0:  # on reprend au milieu du tick où le débogage s'était arrêté
+		n = dbg_n_reprise
+		dbg_n_reprise = -1
+	else:
+		thinking = false
+		if wait > 0:
+			wait -= 1
+			return
 	while n < budget:
 		if pc >= code.size():
 			done = true
 			return
 		n += 1
 		var ins: Array = code[pc]
+		if (dbg_stop >= 0 or dbg_journal) and int(ins[3]) != dbg_prev and int(ins[3]) > dbg_lo and int(ins[3]) <= dbg_hi:
+			dbg_prev = int(ins[3])
+			var idx := dbg_count
+			dbg_count += 1
+			if dbg_journal:
+				dbg_log.append([int(ins[3]), frames.size(), int(host.tick_n) if host != null else 0])
+			if idx == dbg_stop:  # on s'arrête avant cette ligne (elle n'est pas exécutée) ; step() la reprendra
+				dbg_arrete = true
+				dbg_n_reprise = n - 1
+				last_line = ins[3]
+				return
 		pc += 1
 		last_line = ins[3]
 		var op: int = ins[0]
