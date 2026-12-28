@@ -162,5 +162,11 @@
   "reception_ordre": "reception_ordre() : renvoie la case (i, j) du plus ancien cageot pourri signalé, et le retire de la liste (instantané)",
   "voir": "voir(i, j) : la caméra regarde le cageot de la ligne i et de la colonne j et renvoie \"pourri\" ou \"frais\" (1 tick)",
   "envoyer": "envoyer(liste) : envoie à Pollen la liste des cageots (i, j) à remplacer ; elle remplace la liste précédente (1 tick)"
+ },
+ "test_mauvaise": {
+  "note": "Les bornes de range sont fausses : la dernière rangée et la dernière colonne ne sont jamais regardées.",
+  "robots": {
+   "cam": "while True:\n    cageots = []\n    for i in range(7, 10):\n        for j in range(11, 14):\n            if voir(i, j) == \"pourri\":\n                cageots.append((i, j))\n    envoyer(cageots)\n"
+  }
  }
 }

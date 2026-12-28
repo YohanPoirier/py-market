@@ -69,5 +69,11 @@
  "heures": [
   6.5,
   8.0
- ]
+ ],
+ "test_mauvaise": {
+  "note": "Le robot regarde le sol avant d'avancer : la dernière case n'est jamais regardée.",
+  "robots": {
+   "robo": "for i in range(9):\n    if sol() == \"sale\":\n        nettoyer()\n    deplacer(est)\n"
+  }
+ }
 }

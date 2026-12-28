@@ -37,6 +37,7 @@ func _init() -> void:
 	test_partage_communes()
 	test_libre()
 	test_drive()
+	test_mauvaises()
 	print("")
 	print("=== %d tests réussis, %d échecs ===" % [passed, fails])
 	quit(1 if fails > 0 else 0)
@@ -896,4 +897,25 @@ func test_drive() -> void:
 	var rbx := {"id": "x", "nom": "X", "trajet": {"depart": st.service, "t0": 0, "temps": 1000, "cases": [st.service], "foule0": {}}}
 	w2._juger_commande(rbx, st)
 	ok(rbx.dernier.lent and int(rbx.dernier.opt) > 0 and Array(rbx.dernier.chemin_opt).size() >= int(rbx.dernier.opt) - 4, "drive/meilleur ordre", str([rbx.dernier.opt, Array(rbx.dernier.chemin_opt).size()]))
+
+
+## (Phase de test) Chaque niveau a une mauvaise réponse typique, qui compile et perd (sur sa journée).
+func test_mauvaises() -> void:
+	var idx: Array = JSON.parse_string(FileAccess.get_file_as_string("res://levels/index.json"))
+	for id in idx:
+		var lv := load_level(id)
+		if lv.get("debug", false) or not lv.has("solutions"):
+			continue
+		ok(lv.has("test_mauvaise"), "mauvaise/%s : il y a une mauvaise réponse" % id)
+		if not lv.has("test_mauvaise"):
+			continue
+		var tm: Dictionary = lv.test_mauvaise
+		var srcs: Dictionary = lv.solutions.duplicate()
+		for rid in tm.robots:
+			srcs[rid] = tm.robots[rid]
+		if tm.has("communes"):
+			srcs["#communes"] = tm.communes
+		var comp := compile_all(lv, srcs)
+		var w := play(lv, comp, int(tm.get("graine", 1)))
+		ok(w.status != "victoire" and String(tm.get("note", "")) != "", "mauvaise/%s : elle perd" % id, "%s %s" % [w.status, w.message])
 

@@ -52,5 +52,11 @@
  "heures": [
   6.5,
   8.0
- ]
+ ],
+ "test_mauvaise": {
+  "note": "Les deux lignes dans le mauvais ordre : le robot nettoie avant d'avancer.",
+  "robots": {
+   "robo": "nettoyer()\ndeplacer(est)\n"
+  }
+ }
 }

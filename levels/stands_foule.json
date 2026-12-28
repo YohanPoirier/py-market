@@ -328,5 +328,11 @@
  "caisse": {
   "mode": "prix",
   "patience": 30
+ },
+ "test_mauvaise": {
+  "note": "Le parcours en largeur du marché frais, sans tenir compte de cout() : Hop fonce dans la foule.",
+  "robots": {
+   "hop": "def chemin(depart, arrivee):\n    # parcours en largeur : le plus court en nombre de cases, sans regarder la foule\n    avant = {depart: depart}\n    file = [depart]\n    while len(file) > 0:\n        u = file.pop(0)\n        if u == arrivee:\n            break\n        for v in voisins(u):\n            if v not in avant:\n                avant[v] = u\n                file.append(v)\n    ch = []\n    c = arrivee\n    while c != depart:\n        ch = [c] + ch\n        c = avant[c]\n    return ch\n\ndef aller_a(case):\n    for c in chemin(position(), case):\n        aller(c)\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        aller_a(cible)\n        servir()\n"
+  }
  }
 }

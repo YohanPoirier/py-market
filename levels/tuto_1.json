@@ -51,5 +51,11 @@
  "heures": [
   6.5,
   8.0
- ]
+ ],
+ "test_mauvaise": {
+  "note": "Oubli des parenthèses : nettoyer au lieu de nettoyer().",
+  "robots": {
+   "robo": "nettoyer\n"
+  }
+ }
 }

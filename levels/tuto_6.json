@@ -95,5 +95,12 @@
  "heures": [
   6.5,
   8.0
- ]
+ ],
+ "test_mauvaise": {
+  "note": "Le nombre de pas est écrit à la main (une boucle for de 9) : ça marche dans la plus courte des allées, pas dans les autres. (Le test choisit une journée où elle perd.)",
+  "robots": {
+   "robo": "for i in range(9):\n    if sol() == \"sale\":\n        nettoyer()\n    deplacer(est)\n"
+  },
+  "graine": 1
+ }
 }

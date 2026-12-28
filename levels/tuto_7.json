@@ -74,5 +74,11 @@
  "heures": [
   6.5,
   8.0
- ]
+ ],
+ "test_mauvaise": {
+  "note": "« if » au lieu de « while » : un seul coup de brosse par tache tenace.",
+  "robots": {
+   "robo": "for i in range(9):\n    deplacer(est)\n    if sol() == \"sale\":\n        nettoyer()\n"
+  }
+ }
 }

@@ -94,5 +94,11 @@
  "solutions": {
   "robo": "while True:\n    while regarder(nord) == \"mur\":\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(est)\n    deplacer(ouest)\n    while regarder(nord) == \"mur\":\n        if sol() == \"sale\":\n            nettoyer()\n        deplacer(ouest)\n    deplacer(est)\n",
   "bip": "while True:\n    if scan_termine():\n        total = 0\n        for p in liste_prix():\n            total += p\n        encaisser(total)\n    else:\n        attendre(1)\n"
+ },
+ "test_mauvaise": {
+  "note": "total = 0 est écrit avant la boucle : le total d'un client s'ajoute à celui du suivant.",
+  "robots": {
+   "bip": "total = 0\nwhile True:\n    if scan_termine():\n        for p in liste_prix():\n            total += p\n        encaisser(total)\n    else:\n        attendre(1)\n"
+  }
  }
 }

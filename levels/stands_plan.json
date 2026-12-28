@@ -357,5 +357,11 @@
   16,
   2
  ],
- "camera_vigie": true
+ "camera_vigie": true,
+ "test_mauvaise": {
+  "note": "La caméra ne regarde le magasin qu'une fois : le plan vieillit, Hop fonce dans les attroupements qui se sont formés depuis.",
+  "robots": {
+   "cam": "for i in range(16):\n    for j in range(18):\n        plan[(i, j)] = scanner((i, j))\n"
+  }
+ }
 }

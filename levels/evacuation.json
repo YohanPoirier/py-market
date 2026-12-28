@@ -80,5 +80,11 @@
  "code_initial": "",
  "solutions": {
   "centrale": "file = sorties()\nvus = sorties()\nwhile len(file) > 0:\n    c = file.pop(0)\n    for v in voisins(c):\n        if v not in vus:\n            vus.append(v)\n            fleche(v, c)\n            file.append(v)\n"
+ },
+ "test_mauvaise": {
+  "note": "file.pop() au lieu de file.pop(0) : un parcours en profondeur, les flèches font de grands détours.",
+  "robots": {
+   "centrale": "file = sorties()\nvus = sorties()\nwhile len(file) > 0:\n    c = file.pop()\n    for v in voisins(c):\n        if v not in vus:\n            vus.append(v)\n            fleche(v, c)\n            file.append(v)\n"
+  }
  }
 }

@@ -131,5 +131,11 @@
  "api_doc": {
   "ordre": "ordre() : True si un cageot pourri t'a été signalé (par la vigie ou la caméra) et que tu ne l'as pas encore reçu, False sinon (instantané)",
   "reception_ordre": "reception_ordre() : renvoie la case (i, j) du plus ancien cageot pourri signalé, et le retire de la liste (instantané)"
+ },
+ "test_mauvaise": {
+  "note": "aller(i, j) ne sait aller que vers l'est et le sud : le drone ne revient jamais en arrière.",
+  "robots": {
+   "drone": "def aller(i, j):\n    while colonne() < j:\n        deplacer(est)\n    while ligne() < i:\n        deplacer(sud)\n"
+  }
  }
 }

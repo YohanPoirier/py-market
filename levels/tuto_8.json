@@ -67,5 +67,11 @@
  "heures": [
   8.0,
   20.0
- ]
+ ],
+ "test_mauvaise": {
+  "note": "Un seul aller-retour : il manque le while True, et les taches suivantes restent.",
+  "robots": {
+   "robo": "while regarder(nord) == \"mur\":\n    if sol() == \"sale\":\n        nettoyer()\n    deplacer(est)\ndeplacer(ouest)\nwhile regarder(nord) == \"mur\":\n    if sol() == \"sale\":\n        nettoyer()\n    deplacer(ouest)\ndeplacer(est)\n"
+  }
+ }
 }

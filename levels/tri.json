@@ -91,5 +91,11 @@
   "#,,,KKKKKKKK,,,,#",
   "#,,,,,,,,,,,,,,,#",
   "#O###############"
- ]
+ ],
+ "test_mauvaise": {
+  "note": "Un seul passage du tri à bulles : la pile n'est pas triée.",
+  "robots": {
+   "tour": "L = lire_pile()\nn = len(L)\nfor j in range(n - 1):\n    if L[j] > L[j + 1]:\n        L[j], L[j + 1] = L[j + 1], L[j]\n        echanger(j)\n"
+  }
+ }
 }

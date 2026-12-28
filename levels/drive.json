@@ -251,5 +251,12 @@
   16,
   2
  ],
- "camera_vigie": true
+ "camera_vigie": true,
+ "test_mauvaise": {
+  "note": "Toujours aller au produit le plus proche : c'est souvent bon, mais trop de commandes font un détour.",
+  "robots": {
+   "pic": "while len(plan) < 16 * 18:\n    attendre(1)\ncases = rayons()\ndist = {}\nfor p in cases:\n    dist[cases[p]] = distances_depuis(cases[p])\nwhile True:\n    liste = commande()\n    if liste == None:\n        attendre(1)\n    else:\n        fin = comptoir()\n        reste = []\n        for p in liste:\n            reste.append(p)\n        ici = distances_depuis(position())\n        while len(reste) > 0:\n            k = 0\n            for i in range(len(reste)):\n                if ici[cases[reste[i]]] < ici[cases[reste[k]]]:\n                    k = i\n            p = reste.pop(k)\n            aller_a(cases[p])\n            prendre(p)\n            ici = dist[cases[p]]\n        aller_a(fin)\n        remettre()\n",
+   "poc": "while len(plan) < 16 * 18:\n    attendre(1)\ncases = rayons()\ndist = {}\nfor p in cases:\n    dist[cases[p]] = distances_depuis(cases[p])\nwhile True:\n    liste = commande()\n    if liste == None:\n        attendre(1)\n    else:\n        fin = comptoir()\n        reste = []\n        for p in liste:\n            reste.append(p)\n        ici = distances_depuis(position())\n        while len(reste) > 0:\n            k = 0\n            for i in range(len(reste)):\n                if ici[cases[reste[i]]] < ici[cases[reste[k]]]:\n                    k = i\n            p = reste.pop(k)\n            aller_a(cases[p])\n            prendre(p)\n            ici = dist[cases[p]]\n        aller_a(fin)\n        remettre()\n"
+  }
+ }
 }

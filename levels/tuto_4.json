@@ -109,5 +109,11 @@
  "heures": [
   6.5,
   8.0
- ]
+ ],
+ "test_mauvaise": {
+  "note": "Un tour de boucle de moins : range(13) au lieu de range(14).",
+  "robots": {
+   "robo": "for i in range(13):\n    deplacer(est)\n    nettoyer()\n"
+  }
+ }
 }

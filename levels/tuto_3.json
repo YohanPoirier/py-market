@@ -73,5 +73,11 @@
  "heures": [
   6.5,
   8.0
- ]
+ ],
+ "test_mauvaise": {
+  "note": "Une tache oubliée : cinq pas au lieu de six.",
+  "robots": {
+   "robo": "deplacer(est)\nnettoyer()\ndeplacer(est)\nnettoyer()\ndeplacer(est)\nnettoyer()\ndeplacer(est)\nnettoyer()\ndeplacer(est)\nnettoyer()\n"
+  }
+ }
 }

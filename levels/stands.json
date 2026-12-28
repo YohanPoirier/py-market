@@ -137,5 +137,11 @@
  "caisse": {
   "mode": "prix",
   "patience": 30
+ },
+ "test_mauvaise": {
+  "note": "aller_a ne cherche pas de chemin : Hop avance toujours vers la case voisine la plus proche du stand, et se coince derrière le rayon du milieu.",
+  "robots": {
+   "hop": "def ecart(a, b):\n    # la distance « à vol d'oiseau » en cases\n    d = 0\n    for k in range(2):\n        if a[k] > b[k]:\n            d = d + a[k] - b[k]\n        else:\n            d = d + b[k] - a[k]\n    return d\n\ndef aller_a(case):\n    while position() != case:\n        meilleur = None\n        for v in voisins(position()):\n            if meilleur == None or ecart(v, case) < ecart(meilleur, case):\n                meilleur = v\n        aller(meilleur)\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        aller_a(cible)\n        servir()\n"
+  }
  }
 }

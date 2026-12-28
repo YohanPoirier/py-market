@@ -63,6 +63,8 @@ var tps := 1.0  # ticks par seconde
 var sim_paused := false  # vrai tant que le choix de vitesse est ouvert
 var attacks: Dictionary = {}  # id du niveau -> liste des attaques déjà jouées (n° 1, 2, 3...)
 var attack_choice := -1  # -1 : nouvelle attaque ; k : rejouer l'attaque n° k+1
+const TESTS := true  # (phase de test) boutons « bonne réponse » / « mauvaise réponse » dans le menu ; à masquer avant la mise en ligne
+var test_graine := -1  # (test) la journée à jouer avec la mauvaise réponse chargée, ou -1
 var run_replay := false
 var out_count := 0  # sorties non lues (pastille rouge), plafonnée à 50
 var out_badge: PanelContainer
@@ -1291,6 +1293,14 @@ func _show_modal(kind: String) -> void:
 			modal_box.add_child(_modal_button("Recommencer le niveau", _restart_level))
 			modal_box.add_child(_modal_button("Aide", func(): _show_modal("aide")))
 			modal_box.add_child(_modal_button("Retour à l'accueil", _show_title))
+			if TESTS and levels[cur].has("solutions"):
+				var ht := _label("Tests (pour la mise au point du jeu)")
+				ht.add_theme_font_size_override("font_size", 14)
+				ht.add_theme_color_override("font_color", Color(0.96, 0.79, 0.42))
+				modal_box.add_child(ht)
+				modal_box.add_child(_modal_button("Charger la bonne réponse", func(): _test_charger(false)))
+				if levels[cur].has("test_mauvaise"):
+					modal_box.add_child(_modal_button("Charger une mauvaise réponse", func(): _test_charger(true)))
 		"aide":
 			_modal_title("Aide", true)
 			var tabs := HBoxContainer.new()
@@ -1518,6 +1528,7 @@ func _select_level(idx: int) -> void:
 	marks.clear()
 	open_robot = ""
 	last_robot = ""
+	test_graine = -1
 	editor_panel.visible = false
 	view.reset_view()
 	_update_view_insets()
@@ -1825,7 +1836,7 @@ func _on_run() -> void:
 		attack = list[attack_choice]  # même numéro = exactement la même attaque
 		number = attack_choice + 1
 	else:
-		attack = _new_attack_id()
+		attack = test_graine if test_graine >= 0 else _new_attack_id()  # (test : la journée où la mauvaise réponse perd)
 		list.append(attack)
 		number = list.size()
 		_rebuild_attack_menu()
@@ -1852,6 +1863,32 @@ func _set_running(r: bool) -> void:
 	attack_btn.disabled = r
 	for id in editors:
 		editors[id].editable = not r and not fixed.get(id, false)
+
+
+## (Phase de test) Remplit les éditeurs avec la solution du niveau, ou avec une mauvaise réponse typique
+## (clé « test_mauvaise » du niveau : la note qui dit l'erreur, les programmes faux, et parfois la journée
+## où elle perd). Les robots repris tels quels ne changent pas. Le code du joueur est remplacé.
+func _test_charger(mauvaise: bool) -> void:
+	if running:
+		_stop()
+	var lv: Dictionary = levels[cur]
+	var tm: Dictionary = lv.get("test_mauvaise", {}) if mauvaise else {}
+	var rob: Dictionary = tm.get("robots", {})
+	for id in editors:
+		if fixed.get(id, false):
+			continue
+		if id == COMMUNES:
+			editors[id].text = String(tm.get("communes", lv.get("solution_communes", "")))
+		elif lv.solutions.has(id):
+			editors[id].text = String(rob.get(id, lv.solutions[id]))
+	test_graine = int(tm.get("graine", -1))
+	_save_editors()
+	_close_modal()
+	if mauvaise:
+		_log("[color=#f5c96b]Test : mauvaise réponse chargée. %s Lance la journée pour voir ce qui se passe.[/color]" % _esc(String(tm.get("note", ""))))
+	else:
+		_log("[color=#9fd89a]Test : bonne réponse chargée. Lance la journée : elle doit gagner.[/color]")
+	_set_out(true)
 
 
 func _on_stop() -> void:
