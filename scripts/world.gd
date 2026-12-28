@@ -180,6 +180,7 @@ var stain_max: Dictionary = {}  # passages nécessaires au départ (pour le dess
 var checkout_zone: Dictionary = {}  # cases réservées aux clients qui ont fini leurs courses
 var lanes: Array = []  # caisses : {start (bout du tapis), pay (devant le caissier), queue (clients en attente), occupant}
 var cashiers: Array = []  # caissiers humains : {pos (case de la caisse), look}
+const CAISSIERS_TETES := [23, 50, 34, 75, 87]  # l'apparence du caissier de la 1re caisse, de la 2e…
 var passersby: Array = []  # passants sur le trottoir (décor) : {t0, dir, per, look, cart}
 var sidewalk_y := 0  # rangée du trottoir (sous l'entrée)
 var sidewalk_x := Vector2i.ZERO  # première et dernière case du trottoir
@@ -971,9 +972,14 @@ func _init_store() -> void:
 		})
 	# les caisses : chacune a sa file d'attente et au plus un client en train de passer
 	# caissiers et caissières (humains, pour l'instant) : un par caisse qui a une place pour payer
+	# Chaque caisse a toujours le même caissier, d'un niveau à l'autre et d'une journée à l'autre : la
+	# première caisse (dans l'ordre de lecture du plan) a toujours la même tête, la deuxième aussi, etc.
+	var nc := 0
 	for c in cells:
 		if cells[c] == "caisse" and not _same_left(c, "caisse") and _robot_cashier(c).is_empty() and not evac:  # (le week-end, magasin fermé : personne)
-			cashiers.append({"pos": c, "look": rng.randi_range(0, 99)})
+			rng.randi_range(0, 99)  # (tirage gardé : le reste de la journée ne change pas)
+			cashiers.append({"pos": c, "look": CAISSIERS_TETES[nc % CAISSIERS_TETES.size()]})
+			nc += 1
 	_assign_outfits()
 
 

@@ -20,7 +20,8 @@ const RailView = preload("res://scripts/rail_view.gd")
 const SAVE_PATH := "user://progression.cfg"
 const TOP_H := 40
 const BOTTOM_H := 64
-const SPEEDS := [["Lent (2 s par tick)", 0.5, "×0,5"], ["Normal (1 s par tick)", 1.0, "×1"], ["Rapide (0,5 s par tick)", 2.0, "×2"], ["Flash (0,1 s par tick)", 10.0, "×10"]]
+const VITESSE_BASE := 3.0  # ticks par seconde à la vitesse normal (×1) ; Yohan l'a voulue trois fois plus rapide (28/12)
+const SPEEDS := [["Lent", 0.5, "×0,5"], ["Normal", 1.0, "×1"], ["Rapide", 2.0, "×2"], ["Flash", 10.0, "×10"]]  # [nom, multiplicateur, étiquette]
 const GREEN := Color(0.16, 0.50, 0.28)
 const ATTACK_TIP := "Journée à lancer : une nouvelle, ou une ancienne à rejouer pour déboguer"
 const ERROR_LINE := Color(0.9, 0.25, 0.25, 0.30)
@@ -59,7 +60,7 @@ var tab_robot: Button
 var tab_com: Button
 var com_top_btn: Button  # bouton « Fonctions communes » de la barre du haut
 var open_robot := ""
-var tps := 1.0  # ticks par seconde
+var tps := VITESSE_BASE  # ticks par seconde
 var sim_paused := false  # vrai tant que le choix de vitesse est ouvert
 var attacks: Dictionary = {}  # id du niveau -> liste des attaques déjà jouées (n° 1, 2, 3...)
 var attack_choice := -1  # -1 : nouvelle attaque ; k : rejouer l'attaque n° k+1
@@ -540,12 +541,12 @@ func _build_bottom_bar() -> void:
 	speed_btn.custom_minimum_size = Vector2(46, 46)
 	speed_btn.text = "×1"  # vitesse actuelle, à côté de l'icône
 	speed_btn.add_theme_font_size_override("font_size", 15)
-	speed_btn.tooltip_text = "Vitesse : Normal (1 s par tick)"
+	speed_btn.tooltip_text = "Vitesse : Normal"
 	_apply_colors(speed_btn, Color(0.20, 0.38, 0.62))
 	speed_menu = _make_popup()
 	for i in SPEEDS.size():
-		speed_menu.add_radio_check_item(SPEEDS[i][0], i)
-		speed_menu.set_item_checked(i, SPEEDS[i][1] == tps)
+		speed_menu.add_radio_check_item("%s (%s)" % [SPEEDS[i][0], SPEEDS[i][2]], i)
+		speed_menu.set_item_checked(i, float(SPEEDS[i][1]) * VITESSE_BASE == tps)
 	speed_menu.id_pressed.connect(_on_speed_chosen)
 	speed_menu.about_to_popup.connect(func(): sim_paused = true)
 	speed_menu.popup_hide.connect(func(): sim_paused = false)
@@ -614,9 +615,9 @@ func _gauge_icon() -> Texture2D:
 
 
 func _on_speed_chosen(id: int) -> void:
-	tps = SPEEDS[id][1]
-	view.move_fraction = 0.55 if tps <= 1.0 else 1.0  # rapide : glissement continu sur tout le tick
-	view.move_linear = tps > 1.0
+	tps = float(SPEEDS[id][1]) * VITESSE_BASE
+	view.move_fraction = 0.55 if float(SPEEDS[id][1]) <= 1.0 else 1.0  # rapide : glissement continu sur tout le tick
+	view.move_linear = float(SPEEDS[id][1]) > 1.0
 	for i in SPEEDS.size():
 		speed_menu.set_item_checked(i, i == id)
 	speed_btn.tooltip_text = "Vitesse : %s" % String(SPEEDS[id][0])
@@ -1884,11 +1885,6 @@ func _test_charger(mauvaise: bool) -> void:
 	test_graine = int(tm.get("graine", -1))
 	_save_editors()
 	_close_modal()
-	if mauvaise:
-		_log("[color=#f5c96b]Test : mauvaise réponse chargée. %s Lance la journée pour voir ce qui se passe.[/color]" % _esc(String(tm.get("note", ""))))
-	else:
-		_log("[color=#9fd89a]Test : bonne réponse chargée. Lance la journée : elle doit gagner.[/color]")
-	_set_out(true)
 
 
 func _on_stop() -> void:
