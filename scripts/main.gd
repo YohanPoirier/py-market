@@ -93,6 +93,9 @@ var mec_gauge: Control
 var clock_label: Label
 var btn_run: Button
 var btn_stop: Button
+var time_bar: Control
+var fiche: PanelContainer = null  # la fiche du client cliqué
+var fiche_txt: RichTextLabel
 var speed_btn: Button
 var speed_menu: PopupMenu
 var attack_menu: PopupMenu
@@ -342,7 +345,8 @@ func _build_ui() -> void:
 	view.inset_top = TOP_H  # l'entrepôt se centre entre les deux barres
 	view.inset_bottom = BOTTOM_H
 	view.robot_clicked.connect(_open_editor)
-	view.background_clicked.connect(_close_editor)
+	view.background_clicked.connect(func(): _fiche_client(-1); _close_editor())
+	view.client_clicked.connect(_fiche_client)
 	view.view_moved.connect(func():
 		cam_paused = true
 		_update_follow())
@@ -443,12 +447,83 @@ func _build_menu() -> void:
 	out_btn.add_child(out_badge)
 
 
+## Ouvre (id ≥ 0) ou ferme (-1) la fiche d'un client : ce qu'il fait, son panier, ses plaintes.
+func _fiche_client(id: int) -> void:
+	view.client_choisi = id
+	if fiche == null:
+		fiche = PanelContainer.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.10, 0.11, 0.15, 0.94)
+		sb.border_color = Color(1.0, 0.85, 0.30, 0.8)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(8)
+		sb.set_content_margin_all(10)
+		fiche.add_theme_stylebox_override("panel", sb)
+		fiche.mouse_filter = Control.MOUSE_FILTER_STOP
+		var v := VBoxContainer.new()
+		fiche.add_child(v)
+		var x := Button.new()
+		x.text = "×"
+		x.flat = true
+		x.size_flags_horizontal = Control.SIZE_SHRINK_END
+		x.pressed.connect(func(): _fiche_client(-1))
+		v.add_child(x)
+		fiche_txt = RichTextLabel.new()
+		fiche_txt.bbcode_enabled = true
+		fiche_txt.fit_content = true
+		fiche_txt.custom_minimum_size = Vector2(270, 0)
+		fiche_txt.add_theme_font_size_override("normal_font_size", 14)
+		fiche_txt.add_theme_font_size_override("bold_font_size", 15)
+		v.add_child(fiche_txt)
+		add_child(fiche)
+	fiche.visible = id >= 0
+	if id >= 0:
+		_maj_fiche()
+	view.queue_redraw()
+
+
+func _maj_fiche() -> void:
+	if fiche == null or not fiche.visible or world == null:
+		return
+	var cl: Dictionary = {}
+	for c in world.clients:
+		if int(c.id) == view.client_choisi:
+			cl = c
+	if cl.is_empty():
+		fiche.visible = false
+		return
+	var etat := "fait ses courses"
+	match String(cl.get("stage", "")):
+		"stand": etat = "attend à un stand"
+		"sortie": etat = "repart"
+	if String(cl.get("co_state", "")) != "" or int(cl.get("lane", -1)) >= 0:
+		etat = "passe en caisse"
+	if cl.state == "parti":
+		etat = "est reparti"
+	var n := int(cl.get("items", 0))
+	var lignes: Array = ["[b]Client n° %d[/b]" % (int(cl.id) + 1), "Il %s." % etat,
+		"Panier : %s." % ("vide" if n == 0 else "%d article%s" % [n, "s" if n > 1 else ""])]
+	var pl: Array = cl.get("plaintes_liste", [])
+	if pl.is_empty():
+		lignes.append("[color=#8fd18f]Content : aucune plainte.[/color]")
+	else:
+		lignes.append("[color=#f08a80]%d plainte%s :[/color]" % [pl.size(), "s" if pl.size() > 1 else ""])
+		for e in pl:
+			lignes.append("  %s — %s" % [_hhmm(world.heure(float(e[0]))), String(e[1])])
+	fiche_txt.text = "\n".join(lignes)
+	var vr: Rect2 = view.get_global_rect()
+	fiche.position = Vector2(vr.end.x - fiche.size.x - 16 - (out_w if out_panel.visible else 0.0), TOP_H + 12)
+
+
 func _update_clock() -> void:
+	_maj_fiche()
 	var en_libre: bool = world != null and cur < levels.size() and levels[cur].get("libre", false) and libre != null
 	libre_label.visible = en_libre
 	if en_libre:
 		libre_label.text = "%d ₽ en caisse · recette %d ₽ · %d mécontent%s" % [int(libre.e.argent), int(world.recette), int(world.mecontentement), "s" if int(world.mecontentement) > 1 else ""]
-	if world == null or not world.store:
+	if time_bar != null:
+		time_bar.queue_redraw()
+	if world == null or not world.store or time_bar != null:  # (l'heure est sur la barre du bas)
 		clock_label.visible = false
 		return
 	clock_label.visible = true
@@ -463,6 +538,76 @@ func _update_clock() -> void:
 	var hh := int(floor(h))
 	var mm := int(floor((h - hh) * 60.0 / 5.0)) * 5  # par pas de 5 minutes
 	clock_label.text = "🕗 %d h %02d" % [hh, mm]
+
+
+## La barre de l'heure, en bas : la journée de l'heure de début à l'heure de fin, gris-bleu quand
+## le magasin est fermé, vert quand il est ouvert ; un curseur jaune à l'heure actuelle, écrite au-dessus.
+## Pendant le test incendie : le chrono de l'évacuation.
+func _draw_time_bar() -> void:
+	if world == null or not world.store:
+		return
+	var tb := time_bar
+	var font := get_theme_default_font()
+	var r := Rect2(Vector2(10, 21), Vector2(tb.size.x - 20, 11))
+	var c_ferme := Color(0.30, 0.34, 0.45)
+	var c_ouvert := Color(0.28, 0.62, 0.38)
+	var ink := Color(0.86, 0.88, 0.93)
+	if world.evac:
+		var frac := 0.0
+		var txt := "Samedi · magasin fermé"
+		if world.evac_alarme_t >= 0:
+			var sec := clampi(world.tick_n - world.evac_alarme_t, 0, world.evac_limite)
+			frac = float(sec) / float(maxi(1, world.evac_limite))
+			txt = "Évacuation : %d s / %d s" % [sec, world.evac_limite]
+		tb.draw_rect(r, c_ferme)
+		tb.draw_rect(Rect2(r.position, Vector2(r.size.x * frac, r.size.y)), Color(0.85, 0.30, 0.28))
+		tb.draw_string(font, Vector2(r.position.x, 16), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
+		return
+	var duree := float(world.level.get("duree", 0))
+	if duree <= 0.0:
+		return
+	var h0: float = world.heure(0.0)
+	var h1: float = world.heure(duree)
+	var ouvre := 8.0 if int(world.level.get("clients", {}).get("nombre", 0)) > 0 else 99.0
+	var ferme := float(world.level.get("fermeture", h1))
+	var hx := func(h: float) -> float: return r.position.x + r.size.x * clampf((h - h0) / maxf(h1 - h0, 0.001), 0.0, 1.0)
+	# les plages fermé / ouvert
+	tb.draw_rect(r, c_ferme)
+	if ouvre < ferme:
+		var xa: float = hx.call(maxf(ouvre, h0))
+		var xb: float = hx.call(minf(ferme, h1))
+		if xb > xa:
+			tb.draw_rect(Rect2(Vector2(xa, r.position.y), Vector2(xb - xa, r.size.y)), c_ouvert)
+	tb.draw_rect(r, Color(1, 1, 1, 0.25), false, 1.0)
+	# les heures pleines, en dessous (s'il y a la place)
+	var pas := 1.0
+	while (r.size.x / maxf((h1 - h0) / pas, 0.001)) < 38.0:
+		pas *= 2.0
+	var hh := ceilf(h0)
+	while hh <= h1 + 0.001:
+		if fmod(hh, pas) < 0.001:
+			var x: float = hx.call(hh)
+			tb.draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y + 3), Color(1, 1, 1, 0.45), 1.0)
+			tb.draw_string(font, Vector2(x - 20, r.end.y + 14), "%d h" % int(hh), HORIZONTAL_ALIGNMENT_CENTER, 40, 11, Color(ink, 0.75))
+		hh += 1.0
+	if h1 - h0 < 1.0:  # une étape du tuto : quelques minutes ; on écrit l'heure limite au bout
+		tb.draw_string(font, Vector2(r.end.x - 80, r.end.y + 14), _hhmm(h1), HORIZONTAL_ALIGNMENT_RIGHT, 80, 11, Color(ink, 0.75))
+	# le curseur et l'heure actuelle
+	var h: float = world.heure(maxf(0.0, float(world.tick_n - 1) + view.alpha))
+	var cx: float = hx.call(h)
+	tb.draw_rect(Rect2(Vector2(cx - 1.5, r.position.y - 3), Vector2(3, r.size.y + 6)), Color(1.0, 0.85, 0.30))
+	tb.draw_colored_polygon(PackedVector2Array([Vector2(cx - 5, r.position.y - 7), Vector2(cx + 5, r.position.y - 7), Vector2(cx, r.position.y - 1)]), Color(1.0, 0.85, 0.30))
+	var etat := "" if ouvre > 50.0 else (" · ouvert" if h >= ouvre and h < ferme else " · fermé")
+	var lbl := _hhmm(h) + etat
+	var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	var lx := clampf(cx - tw / 2.0, 0.0, tb.size.x - tw)
+	tb.draw_string(font, Vector2(lx, 15), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.93, 0.70))
+
+
+func _hhmm(h: float) -> String:
+	var hh := int(floor(h + 0.0001))
+	var mm := int(floor((h - hh) * 60.0 / 5.0 + 0.0001)) * 5  # par pas de 5 minutes
+	return "%d h %02d" % [hh, mm]
 
 
 func _draw_mec_gauge() -> void:
@@ -562,6 +707,7 @@ func _build_bottom_bar() -> void:
 	btn_stop.custom_minimum_size = Vector2(120, 46)
 	btn_stop.pressed.connect(_on_stop)
 	bh.add_child(btn_stop)
+	btn_stop.visible = false  # (retour de Yohan : inutile ; on arrête en modifiant le programme, ou avec ↻)
 	# vitesse : petit bouton de couleur à icône de compteur ; les choix n'apparaissent qu'au clic,
 	# et la simulation est en pause tant qu'on n'a pas choisi
 	speed_btn = Button.new()
@@ -581,6 +727,13 @@ func _build_bottom_bar() -> void:
 	speed_menu.popup_hide.connect(func(): sim_paused = false)
 	speed_btn.pressed.connect(func(): _popup_above(speed_btn, speed_menu))
 	bh.add_child(speed_btn)
+	# l'heure : une barre « fermé / ouvert » et un curseur qui avance (à la place de l'horloge)
+	time_bar = Control.new()
+	time_bar.custom_minimum_size = Vector2(240, 46)
+	time_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	time_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	time_bar.draw.connect(_draw_time_bar)
+	bh.add_child(time_bar)
 	_rebuild_attack_menu()
 
 
@@ -946,6 +1099,14 @@ func _refresh_toolbox() -> void:
 				var fl: Array = manque.map(func(x): return String(x) + "()")
 				var liste: String = fl[0] if fl.size() == 1 else ", ".join(fl.slice(0, -1)) + " et " + fl[-1]
 				bad.append([sig, "Indisponible pour %s : %s utilise %s, que %s n'a pas." % [nr, f.name, liste, nr]])
+	# un tableau : les noms dans une colonne de largeur fixe (le plus long), les descriptions alignées
+	# à côté, en haut de la ligne ; une ligne sur deux légèrement plus claire
+	var nom_w := 0.0
+	var fnt: Font = get_theme_default_font()
+	for it in items:
+		if it[0] != "#":
+			nom_w = maxf(nom_w, fnt.get_string_size(String(it[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x)
+	var pair := false
 	for it in items:
 		if it[0] == "#":
 			var h := Label.new()
@@ -953,13 +1114,32 @@ func _refresh_toolbox() -> void:
 			h.add_theme_font_size_override("font_size", 13)
 			h.add_theme_color_override("font_color", Color(0.96, 0.79, 0.42))
 			col.add_child(h)
+			pair = false
 			continue
+		var cell_bg := PanelContainer.new()
+		var sbr := StyleBoxFlat.new()
+		sbr.bg_color = Color(1, 1, 1, 0.05 if pair else 0.0)
+		sbr.set_corner_radius_all(4)
+		sbr.content_margin_top = 3
+		sbr.content_margin_bottom = 3
+		cell_bg.add_theme_stylebox_override("panel", sbr)
+		pair = not pair
 		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		cell_bg.add_child(row)
 		var btn := Button.new()
 		btn.text = it[1]
 		btn.flat = true
-		btn.custom_minimum_size.x = 150
+		btn.custom_minimum_size.x = minf(nom_w, 170.0) + 12.0
+		btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART  # (une longue signature passe à la ligne)
+		for stn in ["normal", "hover", "pressed", "focus", "hover_pressed"]:  # sans marges : le nom et sa description commencent à la même hauteur
+			var se := StyleBoxEmpty.new()
+			se.content_margin_left = 6
+			se.content_margin_right = 6
+			btn.add_theme_stylebox_override(stn, se)
+		btn.add_theme_font_size_override("font_size", 15)
 		btn.add_theme_color_override("font_color", Color(0.55, 0.85, 1.0))
 		btn.add_theme_color_override("font_hover_color", Color(0.85, 0.95, 1.0))
 		btn.pressed.connect(_insert_snippet.bind(it[0]))
@@ -970,8 +1150,10 @@ func _refresh_toolbox() -> void:
 		d.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		d.add_theme_font_size_override("font_size", 13)
 		d.add_theme_color_override("font_color", Color(0.78, 0.80, 0.86))
+		d.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		d.add_theme_constant_override("line_spacing", 1)
 		row.add_child(d)
-		col.add_child(row)
+		col.add_child(cell_bg)
 	if not bad.is_empty():  # en dessous, dans une autre couleur : un clic dit pourquoi
 		var h2 := Label.new()
 		h2.text = "Fonctions communes indisponibles pour %s" % _robot_name(open_robot)
@@ -1169,6 +1351,7 @@ func _make_editor() -> CodeEdit:
 	e.code_completion_enabled = true
 	e.code_completion_requested.connect(func(): _complete(e))
 	e.text_changed.connect(func(): _maybe_complete(e))
+	e.text_changed.connect(func(): if running: _stop())  # sans bouton Arrêter : on corrige, ça s'arrête
 	e.visible = false
 	return e
 
@@ -1509,7 +1692,7 @@ func _help_text(tab: String) -> String:
 		"interface":
 			t += "[b]L'entrepôt[/b]\nTon robot circule dans le couloir. Des voleurs forcent une fenêtre, volent un objet dans une salle puis essaient de ressortir avec : il doit les arrêter avant qu'ils ne sortent.\n\n"
 			t += "[b]Programmer un robot[/b]\nClique sur un robot : son éditeur s'ouvre à gauche. Chaque robot a son propre programme. la petite boîte à outils déplie un rappel des fonctions du robot (un clic sur l'une d'elles l'insère dans ton code), ↻ remet le code de départ (après confirmation), ✕ ferme l'éditeur.\n\n"
-			t += "[b]Lancer[/b]\n▶ Lancer (ou Ouverture, quand le magasin accueille des clients) démarre la journée. La petite flèche ▲ permet de choisir une nouvelle journée, ou de rejouer une ancienne (Journée 1, 2, 3…) pour déboguer : un rejeu ne valide pas le niveau. ■ Arrêter interrompt la simulation.\n\n"
+			t += "[b]Lancer[/b]\n▶ Lancer (ou Ouverture, quand le magasin accueille des clients) démarre la journée. La petite flèche ▲ permet de choisir une nouvelle journée, ou de rejouer une ancienne (Journée 1, 2, 3…) pour déboguer : un rejeu ne valide pas le niveau. Pendant la journée, le bouton devient ↻ (recommencer), et modifier le programme arrête la journée. En bas, la barre de l'heure montre quand le magasin est fermé (gris-bleu) ou ouvert (vert) ; le curseur jaune avance avec l'heure.\n\n"
 			t += "[b]Vitesse[/b]\nLe bouton compteur règle la vitesse. La simulation est en pause tant qu'on n'a pas choisi.\n\n"
 			t += "[b]Réflexion[/b]\nSi le programme calcule trop longtemps avant d'agir, le robot perd son tour : une bulle de pensée s'affiche au-dessus de lui.\n\n"
 			t += "[b]Sorties[/b]\nLa fenêtre de droite affiche les print et les erreurs, toujours avec le nom du robot concerné.\n\n"
@@ -1558,6 +1741,7 @@ func _select_level(idx: int) -> void:
 	_hide_title()
 	_save_editors()
 	_stop()
+	_fiche_client(-1)
 	cur = idx
 	var lv: Dictionary = levels[cur]
 	title_label.text = "Tutoriel" if String(lv.get("etiquette", "")).begins_with("Tuto") else _tag(cur)
@@ -1914,7 +2098,7 @@ func _set_running(r: bool) -> void:
 	running = r
 	attack_btn.disabled = r
 	for id in editors:
-		editors[id].editable = not r and not fixed.get(id, false)
+		editors[id].editable = not fixed.get(id, false)  # (modifier le programme arrête la journée)
 
 
 ## (Phase de test) Remplit les éditeurs avec la solution du niveau, ou avec une mauvaise réponse typique

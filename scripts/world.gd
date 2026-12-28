@@ -42,7 +42,7 @@ const API_DOC := {
 	"attendre": "attendre(n) : ne fait rien pendant n ticks",
 	"regarder": "regarder(direction) : décrit la case voisine vers nord, sud, est ou ouest : \"mur\", \"client\" ou \"rien\" (instantané)",
 	"assommer": "assommer() : assomme le voleur qui est sur la case devant toi (1 tick). Attention : s'il n'y a personne, ton robot tombe en panne !",
-	"nettoyer": "nettoyer() : frotte la case sous le robot (1 tick). Certaines taches tenaces demandent plusieurs passages : sol() dit s'il en reste.",
+	"nettoyer": "nettoyer() : frotte la case sous le robot (1 tick). Une tache tenace demande plusieurs passages.",
 	"sol": "sol() : décrit la case sous le robot : \"sale\" ou \"propre\" (instantané)",
 	"ligne": "ligne() : numéro de la ligne où se trouve le robot (instantané). Les lignes sont numérotées de haut en bas, à partir de 0.",
 	"colonne": "colonne() : numéro de la colonne où se trouve le robot (instantané). Les colonnes sont numérotées de gauche à droite, à partir de 0.",
@@ -932,10 +932,18 @@ func _init_store() -> void:
 		var real_door := door
 		door = s_in
 		# ce qu'il renverse tombe dans la zone du robot (sinon le robot n'y pourrait rien)
+		# … et de préférence quand il prend un article dans le rayon (même règle que dans _client_arrive)
+		var look_i: int = hash(String(level.get("apparence", level.get("id", ""))) + "l%d" % i) % 100
 		var spots: Array = []
+		var prises: Array = []
 		for k in range(1, path.size() - 1):
 			if cells.get(path[k], "") == "couloir":
 				spots.append(k)
+				var dessus: String = cells.get(path[k] + Vector2i(0, -1), "")
+				if path[k - 1] != path[k] and (dessus == "rayon" or dessus == "frigo") and (look_i + k + 1) % 3 == 0:
+					prises.append(k)
+		if not prises.is_empty():
+			spots = prises
 		var spill := -1
 		if rng.randf() < float(ccfg.get("renverse", 0.0)) and not spots.is_empty():
 			spill = int(spots[rng.randi_range(0, spots.size() - 1)]) + 1  # numéro du pas qui arrive sur cette case
@@ -1063,7 +1071,7 @@ func _client_stage(cl: Dictionary) -> bool:
 						return true
 				if level.has("drive"):  # au drive, il avait commandé : il repart sans ses courses, fâché
 					mecontentement += 1
-					cl.fache_until = tick_n + 10
+					_fache(cl, 10, "Le drive est complet !")
 					events_info.append("Les trois comptoirs du drive étaient pris : un client est reparti sans ses courses.")
 				cl.stage = "sortie"  # (tous les stands sont pris : il repassera)
 				cl.path = _client_path(here, cl.door) + _client_path(cl.door, cl.s_out)
@@ -1100,7 +1108,7 @@ func _client_stage(cl: Dictionary) -> bool:
 					if not cl.get("beurk", false):
 						cl["beurk"] = true
 						mecontentement += 1
-					cl.fache_until = tick_n + 8
+					_fache(cl, 8, "Beurk, c'est pourri !")
 				else:
 					cl["items"] = int(cl.get("items", 0)) + 1
 					cl["fruit"] = String(etals.get(fc, ""))
@@ -1180,7 +1188,7 @@ func _client_stage(cl: Dictionary) -> bool:
 			var pat_s := int(level.get("stands_cfg", {}).get("patience", 30))
 			if int(st.servi_t) < 0 and attente > 0 and attente % pat_s == 0:  # personne ne vient : il s'impatiente
 				mecontentement += 1
-				cl.fache_until = tick_n + 8
+				_fache(cl, 8, "Il y a quelqu'un ?")
 			_pause(cl, 1)
 			return false
 		"borne":  # devant la borne : il glisse son billet, attend sa monnaie, la ramasse et s'en va
@@ -1222,7 +1230,7 @@ func _client_stage(cl: Dictionary) -> bool:
 			var pat := int(level.get("caisse", {}).get("patience", 30))
 			if int(borne.t_fin) < 0 and waited > 0 and waited % pat == 0:  # la monnaie n'arrive pas : il s'impatiente
 				mecontentement += 1
-				cl.fache_until = tick_n + 8
+				_fache(cl, 8, "Et ma monnaie ?")
 			_pause(cl, 1)
 			return false
 		"caisse":  # il a payé : la caisse se libère, il ressort
@@ -1490,7 +1498,7 @@ func _juger_trajet(rb: Dictionary, st: Dictionary) -> void:
 		mecontentement += 1
 		for cl in clients:
 			if int(cl.id) == int(st.client) and cl.state == "actif":
-				cl.fache_until = tick_n + 10
+				_fache(cl, 10, "C'est long !")
 		events_info.append("Par le chemin de Hop, il fallait %d s pour arriver au stand %s ; par le meilleur chemin, %d s. Le client a trouvé le temps long !" % [prevu, _stand_de(st), opt])
 
 
@@ -1566,7 +1574,7 @@ func _juger_commande(rb: Dictionary, st: Dictionary) -> void:
 		mecontentement += 1
 		for cl in clients:
 			if int(cl.id) == int(st.client) and cl.state == "actif":
-				cl.fache_until = tick_n + 10
+				_fache(cl, 10, "C'est long !")
 		events_info.append("Par le trajet de %s, cette commande prenait %d s ; dans le meilleur ordre, %d s. Le client a trouvé le temps long !" % [rb.nom, prevu, opt])
 
 
@@ -1708,7 +1716,7 @@ func _monnaie_rendue() -> void:
 		mecontentement += 1
 		for cl in clients:
 			if int(cl.id) == int(borne.client) and cl.state == "actif":
-				cl.fache_until = tick_n + 10
+				_fache(cl, 10, "Trop de pièces !")
 		events_info.append("Pour rendre %d ₽, la borne a donné %d pièces (%s) ; il n'en fallait que %d (%s). Le client râle : il a les poches pleines de petite monnaie !" % [
 			m, donne.size(), " + ".join(donne.map(func(v): return str(v))), borne.opt.size(), " + ".join(borne.opt.map(func(v): return str(v)))])
 
@@ -1863,20 +1871,31 @@ func _tick_clients() -> void:
 			_client_step_on(cl)
 
 
+## Le client se fâche : sa bulle dit pourquoi, et on compte ses plaintes (son visage le montre).
+func _fache(cl: Dictionary, duree: int, raison: String) -> void:
+	cl.fache_until = tick_n + duree
+	cl["raison"] = raison
+	cl["plaintes"] = int(cl.get("plaintes", 0)) + 1
+	cl["fache_t"] = tick_n
+	if not cl.has("plaintes_liste"):
+		cl["plaintes_liste"] = []
+	cl.plaintes_liste.append([tick_n, raison])  # (la fiche du client, quand on clique dessus)
+
+
 func _client_step_on(cl: Dictionary) -> void:
 	var here := Vector2i(cl.x, cl.ry)
 	if tri_cell.x > -999 and tri_trie_t < 0 and not cl.get("vu_affiche", false) and absi(here.x - tri_cell.x) + absi(here.y - tri_cell.y) == 1:
 		cl["vu_affiche"] = true  # il passe devant l'affiche de la promo, toute mélangée : pas content
 		mecontentement += 1
-		cl.fache_until = tick_n + 8
+		_fache(cl, 8, "Quel bazar, cette affiche !")
 	if stains.has(here) and not cl.salis.has(here):
 		cl.salis[here] = true
 		mecontentement += 1
-		cl.fache_until = tick_n + 8
+		_fache(cl, 8, "Beurk, c'est sale !")
 	if rotten.has(here) and tick_n - int(rotten[here]) >= int(level.etals.get("odeur", 8)) and not cl.get("beurk", false):
 		cl["beurk"] = true  # il passe devant un cageot qui pourrit depuis un moment (ça sent) : beurk (une fois par client)
 		mecontentement += 1
-		cl.fache_until = tick_n + 8
+		_fache(cl, 8, "Ça sent mauvais !")
 
 
 func _client_arrive(cl: Dictionary) -> void:
@@ -1884,6 +1903,8 @@ func _client_arrive(cl: Dictionary) -> void:
 	var above: String = cells.get(Vector2i(cl.wt.x, cl.wt.y - 1), "")
 	if cl.wf != cl.wt and (above == "rayon" or above == "frigo") and (int(cl.look) + int(cl.step)) % 3 == 0:
 		cl["items"] = int(cl.get("items", 0)) + 1
+		cl["pris_t"] = tick_n  # (la vue montre l'article dans une bulle)
+		cl["pris_case"] = Vector2i(cl.wt.x, cl.wt.y - 1)
 	if cl.wt != Vector2i(cl.x, cl.ry):
 		cl.x = cl.wt.x
 		cl.ry = cl.wt.y
@@ -1932,7 +1953,7 @@ func _client_next(cl: Dictionary) -> void:
 		var pat := int(level.get("caisse", {}).get("patience", 30))
 		if waited > 0 and waited % pat == 0:  # il s'impatiente (et de plus en plus)
 			mecontentement += 1  # il attend depuis trop longtemps
-			cl.fache_until = tick_n + 8
+			_fache(cl, 8, "Ça n'avance pas !")
 		_pause(cl, 1)
 		return
 	if cl.co_state == "billet":  # il a payé avec un billet : il va le glisser dans la borne, dès qu'elle est libre
@@ -2153,7 +2174,7 @@ func call_api(name: String, args: Array, rb: Dictionary):
 				message = "Tu as demandé %d ₽ au lieu de %d ₽ : Otto perd de l'argent !" % [int(args[0]), du]
 			elif int(args[0]) > du:
 				mecontentement += 2  # trop cher : il paie, mais il se sent volé (et il le dit autour de lui)
-				cle.fache_until = tick_n + 10
+				_fache(cle, 10, "C'est trop cher !")
 				events_info.append("Le client a payé %d ₽ au lieu de %d ₽." % [int(args[0]), du])
 			return {"value": null, "cost": 1}
 		"appel":
@@ -2843,7 +2864,10 @@ func _end_store() -> void:
 			message = "Le sol est impeccable !"
 		elif duree > 0 and tick_n >= duree:
 			status = "defaite"
-			message = "C'est l'heure de l'ouverture et il reste des taches !" if store else "Le temps est écoulé : il reste des taches."
+			var n := stains.size()
+			var reste := "La tache n'a pas été nettoyée…" if n == 1 else "%d taches n'ont pas été nettoyées…" % n
+			var ouvre := float(Array(level.get("heures", [0.0, 8.0]))[1]) >= 8.0  # (les étapes du tuto finissent avant 8 h)
+			message = ("C'est l'heure de l'ouverture : " + reste.to_lower() if ouvre else reste) if store else "Le temps est écoulé : il reste des taches."
 	elif duree > 0 and tick_n >= closing_tick():
 		# fermeture des portes (« fermeture », par défaut l'heure de fin) : on ne fait plus entrer
 		# personne, et la journée ne finit que quand le dernier client est sorti (garde-fou : deux

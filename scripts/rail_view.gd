@@ -10,12 +10,14 @@ extends Control
 ## Un clic sur un robot émet robot_clicked(id) : l'interface ouvre alors son éditeur.
 
 signal robot_clicked(id: String)
+signal client_clicked(id: int)  # clic sur un client : sa fiche
 signal background_clicked  # clic dans l'entrepôt, hors de tout robot
 signal view_moved  # le joueur a déplacé la vue lui-même : la caméra automatique doit s'arrêter
 
 var world = null
 var alpha := 1.0  # avancement dans le tick courant, de 0 à 1
 var hover := -1  # indice du robot survolé
+var client_choisi := -1  # le client dont la fiche est ouverte (entouré au sol)
 var hover_cell := Vector2i(-999, -999)  # case survolée (niveaux avec ligne() et colonne() : on affiche ses coordonnées)
 var inset_top := 0.0  # hauteur de la barre du haut (l'entrepôt se centre entre les deux barres)
 var inset_bottom := 0.0
@@ -323,6 +325,23 @@ func _t_now() -> float:
 
 ## Position affichée (en cases) d'un voleur : il marche en continu vers sa prochaine case pendant
 ## toute la durée de son pas, au lieu de sauter d'une case à l'autre.
+## Le client sous la souris (le plus en avant), ou -1.
+func _client_at(lay: Dictionary, p: Vector2) -> int:
+	if not world.store:
+		return -1
+	var best := -1
+	var by := -1.0e9
+	for cl in world.clients:
+		if cl.state != "actif":
+			continue
+		var v := _thief_visual(cl)
+		var c := Vector2(lay.x0 + (lay.ox + v.x + 0.5) * lay.cell, lay.y0 + (lay.oy + v.y + 0.5) * lay.cell)
+		if Rect2(c - Vector2(lay.cell * 0.32, lay.cell * 0.95), Vector2(lay.cell * 0.64, lay.cell * 1.15)).has_point(p) and v.y > by:
+			by = v.y
+			best = int(cl.id)
+	return best
+
+
 func _thief_visual(it: Dictionary) -> Vector2:
 	if it.state != "actif":
 		return Vector2(it.x, it.ry)
@@ -447,6 +466,10 @@ func _gui_input(event: InputEvent) -> void:
 			if _robot_rect(lay, world.robots[i], slots).grow(6.0).has_point(event.position):
 				robot_clicked.emit(world.robots[i].id)
 				return
+		var cid := _client_at(lay, event.position)
+		if cid >= 0:
+			client_clicked.emit(cid)
+			return
 		if event.double_click:
 			_manual_move()
 			reset_view()
@@ -755,6 +778,8 @@ func _draw_hud() -> void:
 		if rb.vm.thinking and not broken:
 			_draw_thinking(Rect2(c + Vector2(cell * 0.10, -cell * (0.75 + 0.4 * sl.sc)), Vector2(cell * 0.9, cell * 0.9) * sl.sc))
 		var label := String(rb.nom) + (" (HS)" if broken else "")
+		if world.store and not broken and i != hover:  # le nom seulement au survol (ou s'il est en panne)
+			continue
 		if world.store:  # sol clair : étiquette sur fond sombre, au-dessus du robot
 			var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 			var lp := Vector2(c.x - tw / 2.0 - 6, c.y - cell * (1.04 if stain_view == "haut" else 0.78))
@@ -4252,6 +4277,8 @@ func _draw_client(lay: Dictionary, cl: Dictionary) -> void:
 	var shirt: Color = T_TOP_COLS[int(tn.tc)] * modulate_person
 	var hair: Color = T_HAIR_COLS[int(tn.hc)] * modulate_person
 	var skin: Color = T_SKINS[int(tn.sk)] * modulate_person
+	if int(cl.get("plaintes", 0)) >= 2:  # mécontent plusieurs fois : il rougit (de plus en plus)
+		skin = skin.lerp(Color("#e0614f") * modulate_person, minf(0.15 * float(int(cl.plaintes) - 1), 0.5))
 	var pants: Color = T_BOTTOM_COLS[int(tn.bc)] * modulate_person
 	var hs := int(tn.hs)
 	var bs := int(tn.bs)
@@ -4500,7 +4527,18 @@ func _draw_client(lay: Dictionary, cl: Dictionary) -> void:
 				_box(card, Color("#2f6fd1"), 3, true, 1.0)
 				draw_rect(Rect2(card.position + Vector2(u * 0.04, u * 0.05), Vector2(u * 0.07, u * 0.05)), Color("#f6d27a"))
 	modulate_person = saved_mod
-	if int(cl.fache_until) > world.tick_n:  # bulle fâchée
+	_draw_client_humeur(cl, feet, u)
+	if int(cl.fache_until) > world.tick_n and String(cl.get("raison", "")) != "":  # bulle : la raison de sa colère
+		var label_b := String(cl.raison)
+		var font_b := _font(true)
+		var fs_b := int(clampf(u * 0.20, 11.0, 15.0))
+		var tw_b := font_b.get_string_size(label_b, HORIZONTAL_ALIGNMENT_LEFT, -1, fs_b).x
+		var tete_b := feet + Vector2(face * u * 0.05, -u * 0.95)
+		var br_b := Rect2(Vector2(tete_b.x - tw_b / 2.0 - 8, tete_b.y - fs_b - 22), Vector2(tw_b + 16, fs_b + 10))
+		draw_colored_polygon(PackedVector2Array([Vector2(tete_b.x - 5, br_b.end.y - 1), Vector2(tete_b.x + 5, br_b.end.y - 1), tete_b + Vector2(0, -4)]), Color("#e5534b"))
+		_box(br_b, Color("#e5534b"), 7, true, 1.2)
+		draw_string(font_b, br_b.position + Vector2(8, fs_b + 3), label_b, HORIZONTAL_ALIGNMENT_LEFT, -1, fs_b, Color.WHITE)
+	elif int(cl.fache_until) > world.tick_n:  # bulle fâchée
 		var bp := feet + Vector2(face * u * 0.05, -u * 1.10)
 		var br := maxf(9.0, u * 0.16)
 		draw_circle(bp, br + 3, Color.WHITE)
@@ -4511,6 +4549,50 @@ func _draw_client(lay: Dictionary, cl: Dictionary) -> void:
 		draw_arc(bp + Vector2(0, k * 0.9), k * 0.7, PI * 1.15, PI * 1.85, 8, Color.WHITE, 1.8)
 		draw_line(bp + Vector2(-k * 1.1, -k * 0.9), bp + Vector2(-k * 0.25, -k * 0.45), Color.WHITE, 1.8)
 		draw_line(bp + Vector2(k * 1.1, -k * 0.9), bp + Vector2(k * 0.25, -k * 0.45), Color.WHITE, 1.8)
+
+
+## Articles qu'un client peut prendre, par rayon (les noms de product_view.gd).
+const PRIS_PAR_RAYON := {"Épicerie": ["Ketchup", "Olives", "Confiture", "Miel", "Huile", "Farine", "Sucre"],
+	"Boissons": ["Jus d'orange", "Eau", "Limonade", "Sirop de menthe"], "Petit-déjeuner": ["Céréales", "Café", "Thé", "Confiture", "Miel"],
+	"Hygiène": ["Savon", "Dentifrice", "Papier toilette", "Brosse à dents"], "Conserves": ["Sardines", "Cornichons", "Olives"],
+	"Biscuits": ["Biscuits", "Chocolat", "Guimauves", "Chips"], "Pâtes & riz": ["Pâtes", "Riz", "Nouilles"],
+	"frigo": ["Lait", "Beurre", "Yaourts", "Fromage"]}
+
+
+## Au-dessus du client : l'article qu'il vient de prendre (une bulle, un instant) ; et, s'il s'est
+## plaint plusieurs fois, autant de petites marques rouges (de la fumée à partir de trois).
+func _draw_client_humeur(cl: Dictionary, feet: Vector2, u: float) -> void:
+	if client_choisi >= 0 and cl.get("state", "") == "actif" and int(cl.get("id", -1)) == client_choisi:  # sa fiche est ouverte
+		draw_set_transform(feet, 0.0, Vector2(1.0, 0.36))
+		draw_arc(Vector2.ZERO, u * 0.36, 0, TAU, 28, Color(1.0, 0.85, 0.30), 2.5)
+		draw_set_transform(Vector2.ZERO)
+	if cl.has("pris_t") and int(cl.fache_until) <= world.tick_n:
+		var dt := _t_now() - float(cl.pris_t)
+		if dt >= 0.0 and dt < 1.6:
+			var pc: Vector2i = cl.pris_case
+			var cat := "frigo" if world.cells.get(pc, "") == "frigo" else String(SHELF_CATS[_shelf_cat(pc)][0])
+			var choix: Array = PRIS_PAR_RAYON.get(cat, PRIS_PAR_RAYON["Épicerie"])
+			var nm: String = choix[absi(hash([int(cl.id), int(cl.pris_t)])) % choix.size()]
+			var k := clampf(dt / 0.25, 0.0, 1.0) * clampf((1.6 - dt) / 0.3, 0.0, 1.0)  # (apparaît, puis s'efface)
+			var c := feet + Vector2(0, -u * 1.05 - u * 0.10 * k)
+			var r := Rect2(c - Vector2(u * 0.32, u * 0.52), Vector2(u * 0.64, u * 0.54))
+			_speech(r, c + Vector2(0, u * 0.12))
+			ProductView.draw(self, Vector2(r.get_center().x, r.end.y - u * 0.07), u * 0.40, nm)
+	var n := int(cl.get("plaintes", 0))
+	if n >= 2:
+		var top := feet + Vector2(0, -u * 0.98)
+		for j in mini(n, 5):  # des petites marques rouges en arc au-dessus de la tête
+			var a := PI * (1.25 + 0.5 * (float(j) + 0.5) / float(mini(n, 5)))
+			var p := top + Vector2(cos(a), sin(a) * 0.6) * u * 0.30
+			draw_circle(p, maxf(2.2, u * 0.035), Color("#e5534b"))
+			draw_arc(p, maxf(2.2, u * 0.035), 0, TAU, 10, Color(OUTL, 0.6), 1.0)
+		if n >= 3:  # de la fumée sort de sa tête
+			var rt := Time.get_ticks_msec() / 1000.0
+			for j in 3:
+				var ph := fposmod(rt * 0.8 + float(j) / 3.0 + float(int(cl.get("id", 0))) * 0.37, 1.0)
+				var sx := (-1.0 if j % 2 == 0 else 1.0) * u * 0.10
+				var p := top + Vector2(sx + sin(ph * 6.0) * u * 0.03, -u * 0.05 - ph * u * 0.35)
+				draw_circle(p, u * (0.04 + 0.05 * ph), Color(0.55, 0.57, 0.62, 0.55 * (1.0 - ph)))
 
 
 ## Passants : ils marchent sur la moitié du trottoir côté rue (devant les clients, qui longent la
