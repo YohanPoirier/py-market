@@ -151,6 +151,8 @@ var foule_zones: Array = []  # programme de la journée : {cases: [Vector2i], t0
 var foule: Dictionary = {}  # case -> coût, pour les attroupements en cours
 var partage: Dictionary = {}  # variables partagées par tous les robots (clé « partage » du niveau) : nom -> dictionnaire
 var scan_t: Dictionary = {}  # case -> dernier tick où la caméra l'a scannée (pour le dessin)
+var scan_seq: Array = []  # les cases scannées pendant ce tick, dans l'ordre (pour le dessin du balayage)
+var scan_seq_prev: Array = []  # celles du tick d'avant
 const STAND_SERVICE := 3  # le temps de servir (ticks)
 var stands_servis := 0  # clients servis aux stands (objectif du niveau : « servis_min »)
 var fresh_t: Dictionary = {}  # cageot -> tick où le drone l'a remplacé (des produits tout frais ne pourrissent pas tout de suite)
@@ -2230,6 +2232,7 @@ func call_api(name: String, args: Array, rb: Dictionary):
 			rb.look = cs
 			rb.look_t = tick_n
 			scan_t[cs] = tick_n
+			scan_seq.append(cs)
 			return {"value": cout_case(cs) if _evac_sol(cs) else "mur", "cost": 0}
 		"servir":
 			var here_s := Vector2i(rb.pos, rb.ry)
@@ -2861,6 +2864,9 @@ func tick() -> void:
 	if status != "en_cours":
 		return
 	tick_n += 1
+	if not scan_seq.is_empty() or not scan_seq_prev.is_empty():
+		scan_seq_prev = scan_seq
+		scan_seq = []
 	if not foule_zones.is_empty():
 		_maj_foule()
 	for rb in robots:

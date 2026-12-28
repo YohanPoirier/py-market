@@ -24,6 +24,7 @@ var inset_right := 0.0  # largeur masquée à droite (sorties)
 var zoom := 1.0  # molette : zoom ; glisser : déplacer la scène
 var pan := Vector2.ZERO
 var follow_id := ""  # robot suivi par la caméra (vide = pas de suivi)
+var selected_id := ""  # robot dont l'éditeur est ouvert (la caméra : on montre alors les cases qu'elle scanne)
 var _click_token := 0  # un clic sur le fond n'agit qu'après un court délai, pour laisser place au double-clic
 var _returning := false  # la caméra revient doucement au centre après un suivi
 var _press_pos := Vector2.ZERO
@@ -745,6 +746,8 @@ func _draw_hud() -> void:
 		elif rb.get("borne", false):  # la borne monte plus haut que la case : l'étiquette au-dessus de l'écran
 			var bb := _borne_base(lay)
 			c = Vector2(bb.x, bb.y - cell * BORNE_H + cell * 0.78 - 22.0)
+		elif rb.get("camera", false) and world.level.get("camera_vigie", false) and Vector2i(rb.pos, rb.ry) == world.vigie:
+			c = Vector2(c.x, c.y - cell * 0.55)  # la caméra en haut de sa tour : cerveau et étiquette au-dessus
 		if rb.vm.thinking and not broken:
 			_draw_thinking(Rect2(c + Vector2(cell * 0.10, -cell * (0.75 + 0.4 * sl.sc)), Vector2(cell * 0.9, cell * 0.9) * sl.sc))
 		var label := String(rb.nom) + (" (HS)" if broken else "")
@@ -2146,13 +2149,20 @@ func _draw_camera(lay: Dictionary, rb: Dictionary, hovered: bool) -> void:
 	var cell: float = lay.cell
 	var rc := _cell_rect(lay, lay.ox + rb.pos, lay.oy + rb.ry)
 	var top := Vector2(rc.get_center().x, rc.position.y + cell * 0.05)
+	if world.level.get("camera_vigie", false) and Vector2i(rb.pos, rb.ry) == world.vigie:
+		top.y -= cell * 0.42  # en haut de sa tour (voir _draw_vigie)
 	var t := float(world.tick_n) + alpha
 	var looking: bool = int(rb.look_t) == world.tick_n or int(rb.look_t) == world.tick_n - 1
 	var tgt: Vector2 = top + Vector2(-cell, cell * 2.0)
+	var look: Vector2i = rb.look
+	if world.level.has("partage") and int(rb.look_t) >= world.tick_n - 1:  # (le plan : la case scannée à cet instant)
+		var trn := _scan_traine()
+		if not trn.is_empty():
+			look = trn[-1]
 	if int(rb.look_t) > -50:
-		var lr := _cell_rect(lay, lay.ox + rb.look.x, lay.oy + rb.look.y)
+		var lr := _cell_rect(lay, lay.ox + look.x, lay.oy + look.y)
 		tgt = lr.get_center()
-		if looking and world.level.has("partage") and not world._evac_sol(rb.look):
+		if looking and world.level.has("partage") and not world._evac_sol(look):
 			looking = false  # (le plan : on ne montre pas la caméra qui regarde les murs)
 		if looking:  # faisceau vers la case regardée et cadre autour d'elle
 			var dirv := (tgt - top).normalized()
@@ -2209,15 +2219,18 @@ func _draw_vigie(lay: Dictionary) -> void:
 	var rc := _cell_rect(lay, lay.ox + k.x, lay.oy + k.y)
 	var wood := Color("#f2f2ee")
 	var wood_d := Color("#b9bcc4")
-	var seat_y := rc.position.y + cell * 0.30
+	# la tour de la caméra : le bas de la chaise est centré sur sa case (la vigie, elle, y est assise plus bas)
+	var lift := cell * 0.42 if world.level.get("camera_vigie", false) else 0.0
+	var seat_y := rc.position.y + cell * 0.30 - lift
+	var feet_y := rc.end.y - cell * 0.08 - lift
 	# ombre, pieds écartés, barreaux, siège et dossier
-	draw_set_transform(Vector2(rc.get_center().x, rc.end.y - cell * 0.08), 0.0, Vector2(1.0, 0.32))
+	draw_set_transform(Vector2(rc.get_center().x, feet_y), 0.0, Vector2(1.0, 0.32))
 	draw_circle(Vector2.ZERO, cell * 0.36, Color(0, 0, 0, 0.16))
 	draw_set_transform(Vector2.ZERO)
 	for sx in [-1.0, 1.0]:
-		draw_line(Vector2(rc.get_center().x + sx * cell * 0.20, seat_y), Vector2(rc.get_center().x + sx * cell * 0.33, rc.end.y - cell * 0.08), wood_d, cell * 0.06)
+		draw_line(Vector2(rc.get_center().x + sx * cell * 0.20, seat_y), Vector2(rc.get_center().x + sx * cell * 0.33, feet_y), wood_d, cell * 0.06)
 	for f in [0.45, 0.70]:
-		var yy := lerpf(seat_y, rc.end.y - cell * 0.08, f)
+		var yy := lerpf(seat_y, feet_y, f)
 		var hw := lerpf(0.20, 0.33, f) * cell
 		draw_line(Vector2(rc.get_center().x - hw, yy), Vector2(rc.get_center().x + hw, yy), wood_d, cell * 0.04)
 	if world.level.get("camera_vigie", false):
@@ -5848,18 +5861,35 @@ func _draw_marche_sol(lay: Dictionary) -> void:
 		sb.set_corner_radius_all(int(s * 0.12))
 		draw_style_box(sb, rc)
 	var T := _t_now() + 1.0
-	# le balayage de la caméra : les cases qu'elle vient de scanner s'éclairent un instant en bleu
-	for c in world.scan_t:
-		var age := T - 1.0 - float(world.scan_t[c])
-		if age >= -1.0 and age < 0.8 and world._evac_sol(c):
-			var a := 0.22 * (1.0 - clampf(age, 0.0, 0.8) / 0.8)
-			if a > 0.01:
-				draw_rect(_cell_rect(lay, lay.ox + c.x, lay.oy + c.y).grow(-s * 0.02), Color(0.40, 0.80, 1.0, a))
+	# la caméra sélectionnée : la case qu'elle scanne en ce moment, et une petite traîne derrière
+	if selected_id != "":
+		for rb in world.robots:
+			if String(rb.id) == selected_id and rb.get("camera", false):
+				var tr := _scan_traine()
+				for k in tr.size():
+					var c: Vector2i = tr[k]
+					if world._evac_sol(c):
+						var a := 0.55 * float(k + 1) / float(tr.size())
+						draw_rect(_cell_rect(lay, lay.ox + c.x, lay.oy + c.y).grow(-s * 0.03), Color(0.30, 0.75, 1.0, a))
 	for z in world.foule_zones:
 		if float(z.t0) <= T and T < float(z.t1):
 			_draw_degustation(lay, z)
 	for st in world.stands:
 		_draw_sonnette(lay, st, T)
+
+
+## Le balayage de la caméra : les cases scannées pendant le tick d'avant et celui-ci, dans l'ordre ; on
+## avance dans cette liste au fil du tick (alpha). Retourne la traîne : les dernières cases, la plus
+## récente à la fin.
+const SCAN_TRAINE := 10
+
+func _scan_traine() -> Array:
+	var seq: Array = world.scan_seq_prev + world.scan_seq
+	if seq.is_empty():
+		return []
+	var pos := float(world.scan_seq_prev.size()) + clampf(alpha, 0.0, 1.0) * float(world.scan_seq.size())
+	var i := clampi(int(pos), 0, seq.size() - 1)
+	return seq.slice(maxi(0, i - SCAN_TRAINE + 1), i + 1)
 
 
 ## La table de dégustation, au milieu de l'attroupement : une nappe, un plateau, un petit panneau.

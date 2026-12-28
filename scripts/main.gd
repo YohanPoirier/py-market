@@ -1731,6 +1731,7 @@ func _open_editor(id: String) -> void:
 	for k in boxes:
 		boxes[k].visible = (k == id)
 		editors[k].editable = not running and not fixed.get(k, false)
+	view.selected_id = "" if id == COMMUNES else id
 	if id == COMMUNES:
 		editor_title.text = "Fonctions communes"
 	else:
@@ -1760,6 +1761,7 @@ func _update_memory() -> void:
 
 func _close_editor() -> void:
 	open_robot = ""
+	view.selected_id = ""
 	_update_tabs()
 	editor_panel.visible = false
 	_update_view_insets()
