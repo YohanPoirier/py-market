@@ -16,6 +16,7 @@ class FakeWorld:
 	var borne := {}  # (pas de borne de monnaie ni de stands sur l'écran d'accueil)
 	var stands: Array = []
 	var foule := {}
+	var foule_n := {}
 	var foule_zones: Array = []
 
 var host = null  # l'écran d'accueil (pour passer du repère virtuel à l'écran)

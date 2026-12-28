@@ -62,7 +62,7 @@ const API_DOC := {
 	"rendre": "rendre(piece) : la borne fait tomber une pièce dans le bac : 1, 4 ou 6 (en ₽) (1 tick). Une pièce de trop : Otto perd de l'argent ! Plus de pièces que nécessaire : le client râle.",
 	"appel": "appel() : la case (ligne, colonne) où se placer, derrière le stand où un client attend depuis le plus longtemps ; None si personne n'a sonné (instantané)",
 	"position": "position() : la case (ligne, colonne) où se trouve le robot (instantané)",
-	"cout": "cout(case) : le temps (en secondes) pour entrer dans cette case : 1 quand la voie est libre, plus dans la foule (instantané)",
+	"cout": "cout(case) : le temps (en secondes) pour entrer dans cette case : 1 seconde quand elle est libre, et 1 de plus par personne qui s'y trouve (instantané)",
 	"aller": "aller(case) : va dans une case voisine (au nord, au sud, à l'est ou à l'ouest) ; 1 seconde, plus quand il y a du monde",
 	"servir": "servir() : sert le client du stand, quand le robot est derrière ce stand (3 secondes)",
 	"commande": "commande() : la liste des produits du client du drive qui attend depuis le plus longtemps ; la commande est alors pour ce robot. None si personne n'attend (instantané)",
@@ -70,7 +70,7 @@ const API_DOC := {
 	"comptoir": "comptoir() : la case (ligne, colonne) derrière le comptoir où attend le client de la commande en cours ; None sans commande (instantané)",
 	"prendre": "prendre(produit) : met le produit dans le panier ; il faut être sur sa case (1 seconde)",
 	"remettre": "remettre() : remet les courses au client, derrière son comptoir, quand tous les produits sont dans le panier (3 secondes)",
-	"scanner": "scanner(case) : la caméra regarde la case (ligne, colonne) et renvoie \"mur\" (un mur, un rayon, un stand, la caisse) ou le temps pour y entrer, en secondes : 1 quand la voie est libre, 2, 5 ou 9 dans la foule (instantané)",
+	"scanner": "scanner(case) : la caméra regarde la case (ligne, colonne) et renvoie \"mur\" (un mur, un rayon, un stand, la caisse) ou le nombre de personnes qui s'y trouvent (instantané)",
 	"sorties": "sorties() : la liste des sorties du magasin, sous forme de cases (ligne, colonne) (instantané)",
 	"voisins": "voisins(case) : la liste des cases (ligne, colonne) du sol voisines de case, au nord, à l'est, au sud et à l'ouest ; les rayons, les murs, les caisses et les stands n'y sont pas (instantané)",
 	"fleche": "fleche(case, vers) : allume sur la case (ligne, colonne) une flèche au sol qui pointe vers vers : une direction (nord, sud, est, ouest) ou la case voisine visée (instantané)",
@@ -149,6 +149,7 @@ const BORNE_PRISE := 2  # le temps de ramasser sa monnaie (ticks)
 var stands: Array = []  # {nom, vitrine: [Vector2i], service (où se tient Hop), devant (le client), client, appel_t, servi_t}
 var foule_zones: Array = []  # programme de la journée : {cases: [Vector2i], t0, t1}
 var foule: Dictionary = {}  # case -> coût, pour les attroupements en cours
+var foule_n: Dictionary = {}  # case -> nombre de personnes (le coût en découle, et la couleur du sol)
 var partage: Dictionary = {}  # variables partagées par tous les robots (clé « partage » du niveau) : nom -> dictionnaire
 var scan_t: Dictionary = {}  # case -> dernier tick où la caméra l'a scannée (pour le dessin)
 var scan_seq: Array = []  # les cases scannées pendant ce tick, dans l'ordre (pour le dessin du balayage)
@@ -1384,28 +1385,51 @@ func _init_stands() -> void:
 	_maj_foule()
 
 
-## Les cases de foule à ce tick (et ce qu'il en coûte d'y entrer) : le cœur de l'attroupement, puis
-## des anneaux de moins en moins serrés autour (« anneaux » : le coût du cœur, puis de chaque anneau).
+## La foule à ce tick : combien de personnes sur chaque case, et ce qu'il en coûte d'y entrer.
+## Le nombre de personnes est la donnée de base : le temps pour entrer dans une case en découle
+## (une seconde, plus une par personne : la caméra compte les gens, on en déduit le coût), et le dessin
+## aussi (la couleur du sol, les
+## gens dessinés). Pour l'instant, les personnes viennent des dégustations : le cœur de l'attroupement
+## puis des anneaux de moins en moins serrés (« personnes » : sur le cœur, puis sur chaque anneau).
 func _maj_foule() -> void:
-	foule = _foule_a(tick_n)
+	foule_n = _personnes_a(tick_n)
+	foule = _couts(foule_n)
 
 
 ## La foule au tick t (case -> coût), d'après le calendrier des attroupements.
 func _foule_a(t: int) -> Dictionary:
+	return _couts(_personnes_a(t))
+
+
+## Le temps pour entrer dans une case où il y a n personnes : une seconde, plus une par personne.
+func temps_personnes(n: int) -> int:
+	return 1 + maxi(0, n)
+
+
+func _couts(nb: Dictionary) -> Dictionary:
+	var f := {}
+	for c in nb:
+		if int(nb[c]) > 0:
+			f[c] = temps_personnes(int(nb[c]))
+	return f
+
+
+## Les personnes au tick t (case -> nombre), d'après le calendrier des attroupements.
+func _personnes_a(t: int) -> Dictionary:
 	var f := {}
 	var cfg: Dictionary = level.get("foules", {})
-	var an: Array = cfg.get("anneaux", [int(cfg.get("cout", 8))])
+	var pers: Array = cfg.get("personnes", [3, 2, 1])
 	for z in foule_zones:
 		if int(z.t0) <= t and t < int(z.t1):
 			for c in z.cases:
-				f[c] = int(an[0])
+				f[c] = int(pers[0])
 	var front: Array = f.keys()
-	for r in range(1, an.size()):
+	for r in range(1, pers.size()):
 		var nxt: Array = []
 		for c in front:
 			for d in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
 				if _evac_sol(c + d) and not f.has(c + d):
-					f[c + d] = int(an[r])
+					f[c + d] = int(pers[r])
 					nxt.append(c + d)
 		front = nxt
 	return f
@@ -2233,7 +2257,7 @@ func call_api(name: String, args: Array, rb: Dictionary):
 			rb.look_t = tick_n
 			scan_t[cs] = tick_n
 			scan_seq.append(cs)
-			return {"value": cout_case(cs) if _evac_sol(cs) else "mur", "cost": 0}
+			return {"value": int(foule_n.get(cs, 0)) if _evac_sol(cs) else "mur", "cost": 0}
 		"servir":
 			var here_s := Vector2i(rb.pos, rb.ry)
 			for st in stands:

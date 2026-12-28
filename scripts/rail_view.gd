@@ -5851,13 +5851,13 @@ func _stand_picto(c: Vector2, r: float, nom: String) -> void:
 ## dégustations, et les sonnettes des stands.
 func _draw_marche_sol(lay: Dictionary) -> void:
 	var s: float = lay.cell
-	var an: Array = world.level.get("foules", {}).get("anneaux", [9])
-	var kmax := float(an[0])
-	for c in world.foule:
-		var k := float(world.foule[c])
+	for c in world.foule_n:  # le sol se colore selon le nombre de personnes sur la case
+		var k := float(mini(int(world.foule_n[c]), 4))
+		if k <= 0.0:
+			continue
 		var rc := _cell_rect(lay, lay.ox + c.x, lay.oy + c.y).grow(-s * 0.03)
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(1.0, 0.50, 0.10, 0.08 + 0.26 * (k - 1.0) / maxf(1.0, kmax - 1.0))
+		sb.bg_color = Color(1.0, 0.50, 0.10, 0.06 + 0.08 * k)
 		sb.set_corner_radius_all(int(s * 0.12))
 		draw_style_box(sb, rc)
 	var T := _t_now() + 1.0
@@ -5935,11 +5935,14 @@ func _vis_y(cl: Dictionary) -> float:
 	return float(cl._vp.y) if cl.has("_vp") else _thief_visual(cl).y
 
 
-## Les gens des attroupements : deux par case au cœur, un sur une case sur deux autour ; tournés vers
-## la table ; ils s'écartent un peu quand Hop passe dans leur case.
+## Les gens des attroupements : autant de personnes dessinées sur chaque case qu'il y en a pour le jeu
+## (quatre au cœur, deux autour, une en bordure) ; tournés vers la table ; ils s'écartent un peu quand
+## Hop passe dans leur case.
+const FOULE_PLACES := [[Vector2(0, 0)], [Vector2(-0.22, 0.04), Vector2(0.22, -0.04)], [Vector2(-0.26, 0.10), Vector2(0.26, 0.06), Vector2(0.0, -0.20)],
+	[Vector2(-0.24, -0.18), Vector2(0.24, -0.16), Vector2(-0.22, 0.16), Vector2(0.26, 0.18)]]
+
 func _foule_gens(lay: Dictionary) -> Array:
 	var out: Array = []
-	var an: Array = world.level.get("foules", {}).get("anneaux", [9])
 	var hop := Vector2(-99, -99)
 	for rb in world.robots:
 		if rb.get("hop", false):
@@ -5952,14 +5955,12 @@ func _foule_gens(lay: Dictionary) -> Array:
 			for c in z.cases:
 				cen += Vector2(c)
 			centres.append(cen / float(z.cases.size()))
-	for c in world.foule:
-		var k := int(world.foule[c])
-		var n := 2 if k >= int(an[0]) else (1 if an.size() > 1 and k >= int(an[1]) and (c.x + c.y) % 2 == 0 else 0)
+	for c in world.foule_n:
+		var n := mini(int(world.foule_n[c]), FOULE_PLACES.size())
 		for i in n:
 			var h := absi(hash([c.x, c.y, i, "foule"]))
-			var off := Vector2(float(h % 100) / 100.0 - 0.5, float((h / 100) % 100) / 100.0 - 0.5) * 0.45
-			if n == 2:
-				off.x += -0.22 if i == 0 else 0.22
+			var off := Vector2(float(h % 100) / 100.0 - 0.5, float((h / 100) % 100) / 100.0 - 0.5) * (0.45 if n == 1 else 0.16)
+			off += FOULE_PLACES[n - 1][i]
 			var vp := Vector2(c) + off
 			var d := vp - hop
 			if absf(d.x) < 0.8 and absf(d.y) < 0.6:  # Hop passe : on s'écarte

@@ -22,7 +22,7 @@
  ],
  "id": "stands_plan",
  "titre": "Le plan de la caméra",
- "enonce": "Otto a rendu le détecteur de foule qu'il louait pour Hop. À la place, il a installé une caméra sur une chaise haute, dans le coin du magasin : de là-haut, elle voit tout.\n\nLes robots partagent maintenant une variable, plan : un dictionnaire, le même pour tous. Au départ, il est vide, et c'est la caméra qui le remplit. scanner(case) renvoie \"mur\" (un mur, un rayon, un stand, la caisse) ou le temps pour entrer dans la case : 1, 2, 5 ou 9 secondes. Range-le dans plan[case]. Le magasin a 16 lignes (de 0 à 15) et 18 colonnes (de 0 à 17). Les attroupements se déplacent : la caméra doit recommencer sans cesse.\n\nHop n'a plus voisins() ni cout() : écris-les toi-même, avec plan. Ta fonction aller_a du jour de dégustation marchera alors sans changement. Attention : au tout début, le plan n'est pas encore rempli.\n\nNouveau : les fonctions communes (le bouton en haut, ou l'onglet à côté du robot). Ce que tu y écris sert à tous les robots du magasin : c'est la bonne place pour voisins, cout et aller_a.",
+ "enonce": "Otto a rendu le détecteur de foule qu'il louait pour Hop. À la place, il a installé une caméra sur une chaise haute, dans le coin du magasin : de là-haut, elle voit tout.\n\nLes robots partagent maintenant une variable, plan : un dictionnaire, le même pour tous. Au départ, il est vide, et c'est la caméra qui le remplit. scanner(case) renvoie \"mur\" (un mur, un rayon, un stand, la caisse) ou le nombre de personnes sur la case. Pour entrer dans une case, il faut 1 seconde, et 1 de plus par personne. Range-le dans plan[case]. Le magasin a 16 lignes (de 0 à 15) et 18 colonnes (de 0 à 17). Les attroupements se déplacent : la caméra doit recommencer sans cesse.\n\nHop n'a plus voisins() ni cout() : écris-les toi-même, avec plan (le coût d'une case se déduit du nombre de personnes). Ta fonction aller_a du jour de dégustation marchera alors sans changement. Attention : au tout début, le plan n'est pas encore rempli.\n\nNouveau : les fonctions communes (le bouton en haut, ou l'onglet à côté du robot). Ce que tu y écris sert à tous les robots du magasin : c'est la bonne place pour voisins, cout et aller_a.",
  "clients": {
   "nombre": 70,
   "apparition": [
@@ -69,10 +69,10 @@
   "retard": 5
  },
  "foules": {
-  "anneaux": [
-   9,
-   5,
-   2
+  "personnes": [
+   4,
+   2,
+   1
   ],
   "en_meme_temps": 5,
   "duree": [
@@ -257,7 +257,7 @@
   ]
  },
  "partage": {
-  "plan": "plan[(ligne, colonne)] : \"mur\" ou le temps pour entrer dans la case, tel que la caméra l'a vu ; le même dictionnaire pour tous les robots"
+  "plan": "plan[(ligne, colonne)] : \"mur\" ou le nombre de personnes sur la case, tel que la caméra l'a vu ; le même dictionnaire pour tous les robots"
  },
  "communes": true,
  "communes_initial": "",
@@ -343,7 +343,7 @@
   "print"
  ],
  "code_initial": "",
- "solution_communes": "def voisins(case):\n    # les cases du sol autour de case, d'après le plan de la caméra\n    i, j = case\n    v = []\n    for c in [(i - 1, j), (i, j + 1), (i + 1, j), (i, j - 1)]:\n        if c in plan and plan[c] != \"mur\":\n            v.append(c)\n    return v\n\ndef cout(case):\n    # le temps pour entrer dans case, d'après le plan de la caméra\n    return plan[case]\n\ndef plus_court(depart, arrivee):\n    # Dijkstra : temps[c] est le meilleur temps connu pour aller jusqu'à c\n    temps = {depart: 0}\n    avant = {}\n    file = [depart]\n    while len(file) > 0:\n        k = 0\n        for i in range(len(file)):\n            if temps[file[i]] < temps[file[k]]:\n                k = i\n        u = file.pop(k)\n        if u == arrivee:\n            break\n        for v in voisins(u):\n            t = temps[u] + cout(v)\n            if v not in temps or t < temps[v]:\n                temps[v] = t\n                avant[v] = u\n                file.append(v)\n    chemin = []\n    c = arrivee\n    while c != depart:\n        chemin = [c] + chemin\n        c = avant[c]\n    return chemin\n\ndef aller_a(case):\n    # emmène le robot jusqu'à case, par le chemin le plus rapide\n    for c in plus_court(position(), case):\n        aller(c)\n",
+ "solution_communes": "def voisins(case):\n    # les cases du sol autour de case, d'après le plan de la caméra\n    i, j = case\n    v = []\n    for c in [(i - 1, j), (i, j + 1), (i + 1, j), (i, j - 1)]:\n        if c in plan and plan[c] != \"mur\":\n            v.append(c)\n    return v\n\ndef cout(case):\n    # le temps pour entrer dans case : 1 seconde, plus 1 par personne vue par la caméra\n    return 1 + plan[case]\n\ndef plus_court(depart, arrivee):\n    # Dijkstra : temps[c] est le meilleur temps connu pour aller jusqu'à c\n    temps = {depart: 0}\n    avant = {}\n    file = [depart]\n    while len(file) > 0:\n        k = 0\n        for i in range(len(file)):\n            if temps[file[i]] < temps[file[k]]:\n                k = i\n        u = file.pop(k)\n        if u == arrivee:\n            break\n        for v in voisins(u):\n            t = temps[u] + cout(v)\n            if v not in temps or t < temps[v]:\n                temps[v] = t\n                avant[v] = u\n                file.append(v)\n    chemin = []\n    c = arrivee\n    while c != depart:\n        chemin = [c] + chemin\n        c = avant[c]\n    return chemin\n\ndef aller_a(case):\n    # emmène le robot jusqu'à case, par le chemin le plus rapide\n    for c in plus_court(position(), case):\n        aller(c)\n",
  "solutions": {
   "hop": "# on attend que la caméra ait vu tout le magasin une première fois\nwhile len(plan) < 16 * 18:\n    attendre(1)\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        aller_a(cible)\n        servir()\n",
   "cam": "while True:\n    for i in range(16):\n        for j in range(18):\n            plan[(i, j)] = scanner((i, j))\n",

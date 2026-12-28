@@ -736,7 +736,7 @@ func test_partage_communes() -> void:
 			hop = rb
 	ok(w.partage.has("plan") and w.partage.plan.d.size() == 16 * 18, "partage/la caméra a rempli le plan", str(w.partage.get("plan", null).d.size() if w.partage.has("plan") else -1))
 	ok(hop.vm.vars.get("plan") == cam.vm.vars.get("plan"), "partage/le même dictionnaire pour Hop et la caméra")
-	ok(w.partage.plan.d.get([0, 0]) == "mur" and w.partage.plan.d.get([2, 2]) is int, "partage/mur et temps", str([w.partage.plan.d.get([0, 0]), w.partage.plan.d.get([2, 2])]))
+	ok(w.partage.plan.d.get([0, 0]) == "mur" and w.partage.plan.d.get([2, 2]) is int, "partage/mur et nombre de personnes", str([w.partage.plan.d.get([0, 0]), w.partage.plan.d.get([2, 2])]))
 	# on ne remplace pas la variable partagée (ni par une affectation, ni par un paramètre, ni par une boucle)
 	var hspec: Dictionary = lv.robots[0]
 	for src in ["plan = {}\n", "for plan in range(3):\n    pass\n", "def f(plan):\n    return 1\n", "plan += 1\n"]:

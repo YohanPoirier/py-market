@@ -22,7 +22,7 @@
  ],
  "id": "stands_foule",
  "titre": "Jour de dégustation",
- "enonce": "Aujourd'hui, il y a des dégustations dans le magasin, et la foule ralentit Hop. cout(case) donne le temps pour entrer dans une case : 1 seconde quand la voie est libre, 2, 5 ou 9 secondes quand il y a de plus en plus de monde. Les attroupements se déplacent pendant la matinée.\n\nTon programme du marché frais est là. Il prend le chemin le plus court en nombre de cases : il fonce dans la foule. Il faut maintenant, à chaque appel, le chemin le plus rapide. Il suffit de changer ta fonction aller_a : le reste du programme ne bouge pas. Otto le compare toujours au meilleur possible au moment du départ.\n\nAstuce (l'algorithme de Dijkstra) : comme le parcours en largeur, mais on garde pour chaque case le temps pour y arriver ; on sort de la file la case la plus proche du départ en temps, pas la première arrivée ; et quand on trouve un chemin plus rapide vers une case, on le met à jour.",
+ "enonce": "Aujourd'hui, il y a des dégustations dans le magasin, et la foule ralentit Hop. cout(case) donne le temps pour entrer dans une case : 1 seconde quand elle est libre, et 1 seconde de plus par personne qui s'y trouve. Plus le sol est orangé, plus il y a de monde. Les attroupements se déplacent pendant la matinée.\n\nTon programme du marché frais est là. Il prend le chemin le plus court en nombre de cases : il fonce dans la foule. Il faut maintenant, à chaque appel, le chemin le plus rapide. Il suffit de changer ta fonction aller_a : le reste du programme ne bouge pas. Otto le compare toujours au meilleur possible au moment du départ.\n\nAstuce (l'algorithme de Dijkstra) : comme le parcours en largeur, mais on garde pour chaque case le temps pour y arriver ; on sort de la file la case la plus proche du départ en temps, pas la première arrivée ; et quand on trouve un chemin plus rapide vers une case, on le met à jour.",
  "clients": {
   "nombre": 70,
   "apparition": [
@@ -68,10 +68,10 @@
   "marge_pct": 0.0
  },
  "foules": {
-  "anneaux": [
-   9,
-   5,
-   2
+  "personnes": [
+   4,
+   2,
+   1
   ],
   "en_meme_temps": 5,
   "duree": [
