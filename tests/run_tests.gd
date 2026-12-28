@@ -679,8 +679,17 @@ func test_monnaie() -> void:
 
 
 func test_stands() -> void:
-	var lv := load_level("stands")
-	# le parcours en largeur (le plus court en cases) prend la foule de plein fouet : il perd
+	# le marché frais (sans foule) : un robot qui fonce droit vers le stand se coince derrière les rayons
+	var lv0 := load_level("stands")
+	var glouton := "def ecart(a, b):\n    d = 0\n    for k in range(2):\n        if a[k] > b[k]:\n            d = d + a[k] - b[k]\n        else:\n            d = d + b[k] - a[k]\n    return d\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        while position() != cible:\n            best = None\n            for v in voisins(position()):\n                if best == None or ecart(v, cible) < ecart(best, cible):\n                    best = v\n            aller(best)\n        servir()\n"
+	var cg := compile_all(lv0, {"hop": glouton})
+	var wg := 0
+	for sd in range(1, 6):
+		if play(lv0, cg, sd).status == "victoire":
+			wg += 1
+	ok(wg == 0, "stands/aller droit vers le stand : perd", "(%d/5 victoires)" % wg)
+	# jour de dégustation : le parcours en largeur (le plus court en cases) prend la foule de plein fouet
+	var lv := load_level("stands_foule")
 	var bfs := "def plus_court(depart, arrivee):\n    avant = {depart: depart}\n    file = [depart]\n    while len(file) > 0:\n        u = file.pop(0)\n        if u == arrivee:\n            break\n        for v in voisins(u):\n            if v not in avant:\n                avant[v] = u\n                file.append(v)\n    chemin = []\n    c = arrivee\n    while c != depart:\n        chemin = [c] + chemin\n        c = avant[c]\n    return chemin\n\nwhile True:\n    cible = appel()\n    if cible == None:\n        attendre(1)\n    else:\n        for c in plus_court(position(), cible):\n            aller(c)\n        servir()\n"
 	var c := compile_all(lv, {"hop": bfs})
 	var wins := 0

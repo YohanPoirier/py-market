@@ -211,6 +211,15 @@ func _key(robot_id: String) -> String:
 	return "%s/%s" % [levels[cur].id, robot_id]
 
 
+## Le code de départ d'un robot : son code initial, ou (« depart_de ») le programme que le joueur a
+## écrit pour ce robot au niveau indiqué, pour l'améliorer.
+func _code_de_depart(spec: Dictionary) -> String:
+	var lid := String(spec.get("depart_de", ""))
+	if lid != "" and codes.has("%s/%s" % [lid, spec.get("id", "")]):
+		return String(codes["%s/%s" % [lid, spec.id]])
+	return String(spec.get("code_initial", levels[cur].code_initial))
+
+
 # ---------- construction de l'interface ----------
 
 ## Panneau opaque, à angles droits, avec un filet de séparation.
@@ -1294,7 +1303,7 @@ func _select_level(idx: int) -> void:
 			e.text = src_fixed
 			e.editable = false
 		else:
-			e.text = codes.get(_key(spec.id), spec.get("code_initial", lv.code_initial))
+			e.text = codes.get(_key(spec.id), _code_de_depart(spec))
 		if spec.get("zone", "") == "fonctions":
 			box.add_child(_label("Tes fonctions :"))
 		elif spec.has("importe"):
@@ -1491,7 +1500,7 @@ func _do_reset_code() -> void:
 		for sp in levels[cur].get("robots", []):
 			if sp.id == open_robot:
 				spec0 = sp
-		editors[open_robot].text = spec0.get("code_initial", levels[cur].code_initial)
+		editors[open_robot].text = _code_de_depart(spec0)
 	_close_modal()
 	_update_memory()
 
