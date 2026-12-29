@@ -96,6 +96,8 @@ var mec_gauge: Control
 var clock_label: Label
 var btn_run: Button
 var btn_stop: Button
+var btn_restart: Button
+var user_paused := false  # le joueur a mis la journée en pause (bouton ⏸)
 var time_bar: Control
 # mode débogage
 var dbg = null  # le Debogueur en cours, ou null
@@ -103,9 +105,12 @@ var dbg_k := 0  # l'étape montrée
 var dbg_bar: HBoxContainer
 var dbg_info: Label
 var dbg_heure: LineEdit
+var dbg_rouge: Button  # « jusqu'au point rouge » (grisé tant qu'il n'y a pas de point rouge)
 var dbg_btn: Button  # l'icône (la coccinelle) qui ouvre le mode
 var dbg_bulle: PanelContainer = null  # la valeur d'une variable cliquée
 var dbg_bulle_txt: Label
+var dbg_glisse_x := -1.0  # (on glisse la poignée de l'heure)
+var dbg_puces: HBoxContainer = null  # « entrer dans … » / « revenir à l'appel », au bout de la ligne surlignée
 var derniere_graine := -1  # la journée du dernier lancement (c'est elle qu'on débogue)
 var fiche: PanelContainer = null  # la fiche du client cliqué
 var fiche_txt: RichTextLabel
@@ -607,9 +612,16 @@ func _draw_time_bar() -> void:
 		tb.draw_string(font, Vector2(r.end.x - 80, r.end.y + 14), _hhmm(h1), HORIZONTAL_ALIGNMENT_RIGHT, 80, 11, Color(ink, 0.75))
 	# le curseur et l'heure actuelle
 	var h: float = world.heure(maxf(0.0, float(world.tick_n - 1) + view.alpha))
+	if dbg != null and dbg_glisse_x >= 0.0:
+		h = lerpf(h0, h1, clampf((dbg_glisse_x - r.position.x) / r.size.x, 0.0, 1.0))
 	var cx: float = hx.call(h)
-	tb.draw_rect(Rect2(Vector2(cx - 1.5, r.position.y - 3), Vector2(3, r.size.y + 6)), Color(1.0, 0.85, 0.30))
-	tb.draw_colored_polygon(PackedVector2Array([Vector2(cx - 5, r.position.y - 7), Vector2(cx + 5, r.position.y - 7), Vector2(cx, r.position.y - 1)]), Color(1.0, 0.85, 0.30))
+	if dbg != null:  # en mode débogage, on peut déplacer l'heure : une vraie poignée
+		tb.draw_rect(Rect2(Vector2(cx - 1.5, r.position.y - 3), Vector2(3, r.size.y + 6)), Color(1.0, 0.85, 0.30))
+		tb.draw_circle(Vector2(cx, r.get_center().y), 7.0, Color(1.0, 0.85, 0.30))
+		tb.draw_arc(Vector2(cx, r.get_center().y), 7.0, 0, TAU, 20, Color(0.25, 0.2, 0.05), 1.5)
+	else:  # sinon, la partie déjà passée est éclaircie, comme une barre de progression
+		tb.draw_rect(Rect2(r.position, Vector2(cx - r.position.x, r.size.y)), Color(1, 1, 1, 0.28))
+		tb.draw_line(Vector2(cx, r.position.y), Vector2(cx, r.end.y), Color(1.0, 0.85, 0.30), 2.0)
 	var etat := "" if ouvre > 50.0 else (" · ouvert" if h >= ouvre and h < ferme else " · fermé")
 	var lbl := _hhmm(h) + etat
 	var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
@@ -691,8 +703,18 @@ func _build_bottom_bar() -> void:
 	run_box.add_theme_constant_override("separation", 8)
 	bh.add_child(run_box)
 	btn_run = _styled_button("▶  Lancer", GREEN)
-	btn_run.pressed.connect(_on_run)
+	btn_run.pressed.connect(_on_run_btn)
 	run_box.add_child(btn_run)
+	# recommencer : un petit bouton gris à côté, seulement pendant la journée (pour ne pas le confondre avec Lancer)
+	btn_restart = Button.new()
+	btn_restart.text = "↻"
+	btn_restart.custom_minimum_size = Vector2(46, 46)
+	btn_restart.add_theme_font_size_override("font_size", 20)
+	btn_restart.tooltip_text = "Recommencer la journée depuis le début"
+	_apply_colors(btn_restart, Color(0.30, 0.32, 0.37))
+	btn_restart.pressed.connect(_on_run)
+	btn_restart.visible = false
+	run_box.add_child(btn_restart)
 	attack_btn = Button.new()
 	attack_btn.custom_minimum_size = Vector2(210, 46)
 	attack_btn.add_theme_font_size_override("font_size", 16)
@@ -724,7 +746,6 @@ func _build_bottom_bar() -> void:
 	dbg_btn.tooltip_text = "Mode débogage : rejouer la journée ligne par ligne"
 	_apply_colors(dbg_btn, Color(0.42, 0.24, 0.48))
 	dbg_btn.pressed.connect(func(): _dbg_ouvrir())
-	run_box.add_child(dbg_btn)
 	btn_stop = _styled_button("■  Arrêter", Color(0.45, 0.20, 0.20))
 	btn_stop.custom_minimum_size = Vector2(120, 46)
 	btn_stop.pressed.connect(_on_stop)
@@ -751,8 +772,7 @@ func _build_bottom_bar() -> void:
 	bh.add_child(speed_btn)
 	# l'heure : une barre « fermé / ouvert » et un curseur qui avance (à la place de l'horloge)
 	time_bar = Control.new()
-	time_bar.custom_minimum_size = Vector2(240, 46)
-	time_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	time_bar.custom_minimum_size = Vector2(300, 46)
 	time_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	time_bar.draw.connect(_draw_time_bar)
 	# la barre du mode débogage (à la place de Lancer et de la vitesse)
@@ -771,11 +791,10 @@ func _build_bottom_bar() -> void:
 		dbg_bar.add_child(b)
 		return b
 	mk.call("  ✕  ", "Quitter le mode débogage", func(): _dbg_fermer(), Color(0.42, 0.24, 0.48))
-	mk.call("◀ Reculer", "Revenir à la ligne d'avant", func(): _dbg_aller(dbg_k - 1))
-	mk.call("Avancer ▶", "Exécuter la ligne surlignée (en entrant dans les fonctions appelées)", func(): _dbg_aller(dbg_k + 1))
-	mk.call("Par-dessus", "Exécuter la ligne surlignée d'un coup, sans entrer dans les fonctions qu'elle appelle", func(): _dbg_aller(dbg.par_dessus(dbg_k)))
-	mk.call("Sortir", "Finir la fonction en cours et revenir à la ligne qui l'a appelée", func(): _dbg_aller(dbg.sortir(dbg_k)))
-	mk.call("Continuer ▶▶", "Aller jusqu'au prochain point d'arrêt (clic dans la marge, à gauche des numéros de ligne), ou jusqu'à la fin", func(): _dbg_aller(dbg.jusqu_a(dbg_k, _dbg_points())))
+	mk.call("◀ Reculer", "Revenir à l'étape d'avant", func(): _dbg_aller(dbg_k - 1))
+	mk.call("Avancer ▶", "Exécuter la ligne surlignée. Si elle appelle une de tes fonctions, celle-ci s'exécute d'un coup : pour la suivre, clique sur « entrer dans … » au bout de la ligne", func(): _dbg_aller(dbg.par_dessus(dbg_k)))
+	dbg_rouge = mk.call("Jusqu'au point rouge ▶▶", "Avancer jusqu'à la prochaine ligne marquée d'un point rouge. Pour en poser un, clique dans la marge, à gauche du numéro de la ligne", func(): _dbg_aller(dbg.jusqu_a(dbg_k, _dbg_points())))
+	dbg_rouge.icon = _point_rouge_icon()
 	dbg_heure = LineEdit.new()
 	dbg_heure.placeholder_text = "Aller à…"
 	dbg_heure.tooltip_text = "Aller à une heure (puis Entrée) ; on peut aussi cliquer sur la barre de l'heure"
@@ -791,6 +810,10 @@ func _build_bottom_bar() -> void:
 	dbg_info.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	dbg_info.visible = false
 	bh.add_child(dbg_info)
+	var ressort := Control.new()  # (pousse la coccinelle tout à droite)
+	ressort.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bh.add_child(ressort)
+	bh.add_child(dbg_btn)
 	_rebuild_attack_menu()
 
 
@@ -883,6 +906,197 @@ func _bug_icon() -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
+func _point_rouge_icon() -> Texture2D:
+	var img := Image.new()
+	img.load_svg_from_string("""<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="#d9483b" stroke="white" stroke-width="1.2"/></svg>""")
+	return ImageTexture.create_from_image(img)
+
+
+## Le nom de la fonction (def) qui contient la ligne locale l (comptée de 1) de l'éditeur e, ou "".
+func _def_de(e: CodeEdit, l: int) -> String:
+	var re := RegEx.create_from_string("^(\\s*)def\\s+([A-Za-z_][A-Za-z_0-9]*)")
+	var ind := _indent_de(e.get_line(l - 1))
+	for j in range(l - 1, -1, -1):
+		var m := re.search(e.get_line(j))
+		if m != null and m.get_string(1).length() < ind:
+			return m.get_string(2)
+		if m != null and j == l - 1:
+			return m.get_string(2)
+	return ""
+
+
+func _indent_de(t: String) -> int:
+	var n := 0
+	for ch in t:
+		if ch == " ":
+			n += 1
+		elif ch == "\t":
+			n += 4
+		else:
+			break
+	return n
+
+
+## Les puces au bout de la ligne surlignée : « entrer dans f() » si la ligne appelle une de tes
+## fonctions (on la suit pas à pas), « revenir à l'appel » si l'on est dans une fonction.
+func _dbg_puces_maj(e: CodeEdit, ligne_loc: int) -> void:
+	if dbg_puces == null:
+		dbg_puces = HBoxContainer.new()
+		dbg_puces.add_theme_constant_override("separation", 4)
+		dbg_puces.mouse_filter = Control.MOUSE_FILTER_PASS
+		add_child(dbg_puces)  # (par-dessus tout : on le place sur l'éditeur, au bout de la ligne)
+	for c in dbg_puces.get_children():
+		dbg_puces.remove_child(c)
+		c.queue_free()
+	dbg_puces.set_meta("editeur", e)
+	var k := dbg_k
+	var j: Array = dbg.journal
+	var puce := func(txt: String, tip: String, f: Callable) -> void:
+		var b := Button.new()
+		b.text = txt
+		b.tooltip_text = tip
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", 13)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.95, 0.70, 0.20, 0.92)
+		sb.set_corner_radius_all(9)
+		sb.content_margin_left = 8
+		sb.content_margin_right = 8
+		sb.content_margin_top = 1
+		sb.content_margin_bottom = 1
+		var sh := sb.duplicate()
+		sh.bg_color = Color(1.0, 0.82, 0.38)
+		b.add_theme_stylebox_override("normal", sb)
+		b.add_theme_stylebox_override("hover", sh)
+		b.add_theme_stylebox_override("pressed", sh)
+		b.add_theme_color_override("font_color", Color(0.15, 0.10, 0.02))
+		b.add_theme_color_override("font_hover_color", Color(0.15, 0.10, 0.02))
+		b.pressed.connect(f)
+		dbg_puces.add_child(b)
+	if k + 1 < j.size() and int(j[k + 1][1]) > int(j[k][1]):  # la ligne appelle une fonction visible
+		var lc := _locate(dbg.rid, int(j[k + 1][0]))
+		var ev: CodeEdit = views.get(String(lc[0]))
+		var nom := _def_de(ev, int(lc[1])) if ev != null else ""
+		puce.call("↘ entrer dans %s()" % nom if nom != "" else "↘ entrer dans la fonction", "Suivre pas à pas la fonction que cette ligne appelle", func(): _dbg_aller(dbg_k + 1))
+	if k < j.size() and int(j[k][1]) > 0:  # on est dans une fonction
+		puce.call("↖ revenir à l'appel", "Finir la fonction d'un coup et revenir à la ligne qui l'a appelée", func(): _dbg_aller(dbg.sortir(dbg_k)))
+	dbg_puces.visible = dbg_puces.get_child_count() > 0
+	dbg_puces.set_meta("ligne", ligne_loc)
+	_dbg_puces_place(e)
+
+
+func _dbg_puces_place(e: CodeEdit) -> void:
+	if dbg_puces == null or dbg_puces.get_meta("editeur", null) != e or not dbg_puces.visible:
+		return
+	if not e.is_visible_in_tree():
+		dbg_puces.position = Vector2(-1000, -1000)
+		return
+	var l: int = int(dbg_puces.get_meta("ligne", 1)) - 1
+	var r := e.get_rect_at_line_column(l, e.get_line(l).length())
+	dbg_puces.reset_size()
+	if r.position.x < 0:  # (ligne hors de la vue)
+		dbg_puces.position = Vector2(-1000, -1000)
+		return
+	var x := minf(r.end.x + 14.0, e.size.x - dbg_puces.size.x - 14.0)
+	var y := r.position.y + (r.size.y - dbg_puces.size.y) / 2.0
+	if x < r.end.x + 6.0:  # pas la place au bout de la ligne : juste en dessous
+		y = r.end.y + 1.0
+	dbg_puces.position = e.get_global_position() + Vector2(x, y)
+
+
+## Les valeurs écrites au bout des lignes : dans la fonction en cours (ou le programme principal),
+## chaque ligne qui donne une valeur à une variable montre sa valeur actuelle, en gris.
+func _dbg_valeurs_draw(e: CodeEdit) -> void:
+	_dbg_puces_place(e)
+	if dbg == null or dbg_k >= dbg.journal.size() or world == null:
+		return
+	var lc := _locate(dbg.rid, int(dbg.journal[dbg_k][0]))
+	if views.get(String(lc[0])) != e:
+		return
+	var vm = null
+	for rb in world.robots:
+		if rb.id == dbg.rid:
+			vm = rb.vm
+	if vm == null:
+		return
+	var cur_l: int = int(lc[1])
+	# l'étendue : le corps de la fonction en cours, ou les lignes hors de toute fonction
+	var nom := _def_de(e, cur_l) if int(dbg.journal[dbg_k][1]) > 0 else ""
+	var lo_l := 1
+	var hi_l := e.get_line_count()
+	var dans_def := false
+	if nom != "":
+		for jj in range(cur_l, 0, -1):
+			if RegEx.create_from_string("^\\s*def\\s+" + nom + "\\b").search(e.get_line(jj - 1)):
+				lo_l = jj
+				break
+		var ind0 := _indent_de(e.get_line(lo_l - 1))
+		for jj in range(lo_l + 1, e.get_line_count() + 1):
+			var t := e.get_line(jj - 1)
+			if t.strip_edges() != "" and _indent_de(t) <= ind0:
+				hi_l = jj - 1
+				break
+		dans_def = true
+	var re_aff := RegEx.create_from_string("^\\s*([A-Za-z_][A-Za-z_0-9]*(?:\\s*,\\s*[A-Za-z_][A-Za-z_0-9]*)*)\\s*(?:\\+|-|\\*|//|/|%)?=(?!=)")
+	var re_for := RegEx.create_from_string("^\\s*for\\s+([A-Za-z_][A-Za-z_0-9]*(?:\\s*,\\s*[A-Za-z_][A-Za-z_0-9]*)*)\\s+in\\b")
+	var re_def := RegEx.create_from_string("^\\s*def\\s+[A-Za-z_][A-Za-z_0-9]*\\s*\\(([^)]*)\\)")
+	var font := e.get_theme_font("font")
+	var fs := e.get_theme_font_size("font_size")
+	for l in range(lo_l, hi_l + 1):
+		var t := e.get_line(l - 1)
+		if not dans_def and _indent_de(t) == 0 and t.strip_edges().begins_with("def "):
+			continue  # (programme principal : on saute les fonctions)
+		if not dans_def and _dans_une_def(e, l):
+			continue
+		var noms: Array = []
+		var m := re_aff.search(t)
+		if m == null:
+			m = re_for.search(t)
+		if m != null:
+			for nm in m.get_string(1).split(","):
+				noms.append(nm.strip_edges())
+		elif dans_def and l == lo_l:
+			var md := re_def.search(t)
+			if md != null:
+				for nm in md.get_string(1).split(","):
+					if nm.strip_edges() != "":
+						noms.append(nm.strip_edges().get_slice("=", 0).strip_edges())
+		var morceaux: Array = []
+		for nm in noms:
+			if vm.vars.has(nm):
+				var rv: String = PyOps._repr(vm.vars[nm])
+				if rv.length() > 40:
+					rv = rv.substr(0, 39) + "…"
+				morceaux.append("%s = %s" % [nm, rv])
+		if morceaux.is_empty():
+			continue
+		var r := e.get_rect_at_line_column(l - 1, t.length())
+		if r.position.x < 0:
+			continue
+		var txt := "   ".join(morceaux)
+		var x := r.end.x + 18.0
+		if l == cur_l and dbg_puces != null and dbg_puces.visible:
+			continue  # (la ligne surlignée porte déjà ses puces)
+		e.draw_string(font, Vector2(x, r.position.y + r.size.y * 0.5 + fs * 0.35), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, Color(0.62, 0.78, 0.62, 0.85))
+
+
+## La ligne l (comptée de 1) est-elle dans le corps d'une fonction ?
+func _dans_une_def(e: CodeEdit, l: int) -> bool:
+	var t := e.get_line(l - 1)
+	if t.strip_edges() == "":
+		return false
+	var ind := _indent_de(t)
+	if ind == 0:
+		return false
+	for jj in range(l - 1, 0, -1):
+		var u := e.get_line(jj - 1)
+		if u.strip_edges() == "":
+			continue
+		if _indent_de(u) == 0:
+			return u.strip_edges().begins_with("def ")
+	return false
+
+
 ## Ouvre le mode débogage sur la journée du dernier lancement (ou une nouvelle), en suivant le robot
 ## dont l'éditeur est ouvert (sinon le premier qu'on programme).
 func _dbg_ouvrir() -> void:
@@ -924,6 +1138,10 @@ func _dbg_fermer() -> void:
 	dbg = null
 	_dbg_bulle_cacher()
 	_dbg_barre(false)
+	if dbg_puces != null:
+		dbg_puces.visible = false
+	for idv in views:
+		views[idv].queue_redraw()
 	_clear_marks()
 	var lv_view: Dictionary = levels[cur].duplicate()
 	lv_view["apercu"] = true  # (le magasin au repos, comme au choix du niveau)
@@ -977,6 +1195,12 @@ func _dbg_aller(k: int) -> void:
 		if e != null:
 			e.set_caret_line(int(lc[1]) - 1)
 			e.center_viewport_to_caret()
+			_dbg_puces_maj(e, int(lc[1]))
+	elif dbg_puces != null:
+		dbg_puces.visible = false
+	dbg_rouge.disabled = _dbg_points().is_empty()
+	for idv in views:
+		views[idv].queue_redraw()
 	var h := _hhmm(world.heure(float(world.tick_n)))
 	if fin:
 		var st: String = {"victoire": "Victoire", "defaite": "Échec", "coupe": "(journée trop longue : arrêtée)"}.get(dbg.fin_statut, "Fin")
@@ -1032,8 +1256,13 @@ func _time_bar_input(ev: InputEvent) -> void:
 	if dbg == null:
 		return
 	var press: bool = ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and not ev.pressed
+	if ev is InputEventMouseMotion and (ev.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		time_bar.queue_redraw()  # (on ne rejoue qu'au lâcher : voir l'heure visée en glissant)
+		dbg_glisse_x = ev.position.x
+		return
 	if not press:
 		return
+	dbg_glisse_x = -1.0
 	var r := Rect2(Vector2(10, 21), Vector2(time_bar.size.x - 20, 11))
 	var f := clampf((ev.position.x - r.position.x) / r.size.x, 0.0, 1.0)
 	var lv: Dictionary = levels[cur]
@@ -1627,6 +1856,7 @@ func _count_out() -> void:
 
 func _make_editor() -> CodeEdit:
 	var e := CodeEdit.new()
+	e.draw.connect(func(): _dbg_valeurs_draw(e))  # (mode débogage : les valeurs au bout des lignes)
 	e.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	e.gutters_draw_line_numbers = true
 	e.indent_use_spaces = true
@@ -1652,6 +1882,7 @@ func _make_editor() -> CodeEdit:
 	e.text_changed.connect(func(): if running: _stop())  # sans bouton Arrêter : on corrige, ça s'arrête
 	e.text_changed.connect(func(): if dbg != null: _dbg_fermer())  # (le débogage montrait l'ancien programme)
 	e.gui_input.connect(func(ev: InputEvent): _dbg_clic_editeur(e, ev))
+	e.breakpoint_toggled.connect(func(_l): if dbg != null: dbg_rouge.disabled = _dbg_points().is_empty())
 	e.visible = false
 	return e
 
@@ -2370,9 +2601,7 @@ func _compiler(signaler: bool) -> Dictionary:
 func _on_run() -> void:
 	var lv: Dictionary = levels[cur]
 	if dbg != null:
-		dbg = null
-		_dbg_bulle_cacher()
-		_dbg_barre(false)
+		_dbg_fermer()
 	_close_modal()
 	_save_editors()
 	_save_progress()
@@ -2403,16 +2632,31 @@ func _on_run() -> void:
 
 ## Bouton de lancement : « ▶ Ouverture » (ou « ▶ Lancer ») avant le premier essai, puis une flèche
 ## qui tourne (« ↻ ») : on recommence la journée depuis le début.
+## Le bouton principal : Lancer (ou Ouverture…) avant la journée ; Pause / Reprendre pendant.
 func _update_run_label(started: bool) -> void:
 	var store_open := int(levels[cur].get("clients", {}).get("nombre", 0)) > 0
-	var icon := "↻" if started else "▶"
-	btn_run.text = "%s  %s" % [icon, levels[cur].get("bouton", "Ouverture" if store_open else "Lancer")]
+	if started and running:
+		btn_run.text = "▶  Reprendre" if user_paused else "❚❚  Pause"
+		_apply_colors(btn_run, GREEN if user_paused else Color(0.78, 0.55, 0.16))
+	else:
+		btn_run.text = "▶  %s" % levels[cur].get("bouton", "Ouverture" if store_open else "Lancer")
+		_apply_colors(btn_run, GREEN)
+	if btn_restart != null:
+		btn_restart.visible = started and running
+
+
+func _on_run_btn() -> void:
+	if running:
+		user_paused = not user_paused
+		_update_run_label(true)
+	else:
+		_on_run()
 
 
 func _set_running(r: bool) -> void:
-	if r:
-		_update_run_label(true)
 	running = r
+	user_paused = false
+	_update_run_label(r)
 	attack_btn.disabled = r
 	for id in editors:
 		editors[id].editable = not fixed.get(id, false)  # (modifier le programme arrête la journée)
@@ -2449,13 +2693,15 @@ func _stop() -> void:
 
 
 func _process(delta: float) -> void:
-	if world != null and world.store:  # les passants marchent toujours, même avant l'ouverture
-		var live := running and not sim_paused and modal_kind == ""
-		view.deco_t += delta * (float(tps) if live else 1.0)
-		view.ev_t += delta  # (curiosités : en temps réel, quelle que soit la vitesse du jeu)
+	if world != null and world.store:  # les passants marchent toujours, même avant l'ouverture…
+		var live := running and not sim_paused and not user_paused and modal_kind == ""
+		var fige := dbg != null or (running and user_paused)  # … sauf en pause et en mode débogage (le temps est arrêté)
+		if not fige:
+			view.deco_t += delta * (float(tps) if live else 1.0)
+			view.ev_t += delta  # (curiosités : en temps réel, quelle que soit la vitesse du jeu)
 		if not live:
 			view.queue_redraw()
-	if not running or world == null or sim_paused or modal_kind != "":
+	if not running or world == null or sim_paused or user_paused or modal_kind != "":
 		return
 	var interval := 1.0 / float(tps)
 	timer += delta
