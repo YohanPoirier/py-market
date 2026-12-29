@@ -91,9 +91,15 @@ func par_dessus(k: int) -> int:
 	if k >= journal.size():
 		return k
 	var d := int(journal[k][1])
+	var l := int(journal[k][0])
+	var dedans := false  # (on est passé par une fonction appelée par cette ligne)
 	for j in range(k + 1, journal.size()):
-		if int(journal[j][1]) <= d:
-			return j
+		if int(journal[j][1]) > d:
+			dedans = true
+			continue
+		if dedans and int(journal[j][1]) == d and int(journal[j][0]) == l:
+			continue  # le retour sur la même ligne, après la fonction : la ligne n'est pas finie
+		return j
 	return journal.size()
 
 

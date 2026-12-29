@@ -305,8 +305,8 @@ func step() -> void:
 			vars = fr.vars
 			pc = fr.pc
 			stack.push_back(rv)
-			if dbg_stop >= 0 and rv != null:
-				_dbg_retour(String(fr.get("fn", "")) + "(…)", rv)
+			if dbg_stop >= 0 and fr.has("dbg0"):  # (une fonction du joueur : son retour, et où commence son exécution)
+				_dbg_retour(String(fr.get("fn", "")) + "(" + String(fr.dbg_args) + ")", rv, int(fr.dbg0))
 		elif op == Comp.CALL:
 			var args2: Array = []
 			for i in ins[2]:
@@ -320,6 +320,12 @@ func step() -> void:
 					_fail("RecursionError : trop d'appels de fonctions imbriqués (une fonction qui s'appelle elle-même sans fin ?).")
 					return
 				frames.push_back({"pc": pc, "vars": vars, "sp": stack.size(), "fn": ins[1]})
+				if dbg_stop >= 0:
+					var tf: Array = []
+					for a in args2:
+						tf.append(PyOps._repr(a))
+					frames[-1]["dbg0"] = dbg_count
+					frames[-1]["dbg_args"] = ", ".join(tf)
 				var loc := {}
 				for k in f.params.size():
 					loc[f.params[k]] = args2[k]
@@ -342,13 +348,13 @@ func step() -> void:
 	thinking = true
 
 
-func _dbg_retour(appel: String, v) -> void:
+func _dbg_retour(appel: String, v, debut := -1) -> void:
 	var t: String = PyOps._repr(v)
 	if t.length() > 80:
 		t = t.substr(0, 79) + "…"
 	if appel.length() > 50:
 		appel = appel.substr(0, 49) + "…)"
-	dbg_retours.append([dbg_count, frames.size(), appel, t])
+	dbg_retours.append([dbg_count, frames.size(), appel, t, debut])
 	if dbg_retours.size() > 400:
 		dbg_retours = dbg_retours.slice(200)
 

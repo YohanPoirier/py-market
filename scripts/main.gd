@@ -984,7 +984,7 @@ func _dbg_puces_maj(e: CodeEdit, ligne_loc: int) -> void:
 		b.add_theme_color_override("font_hover_color", Color(0.15, 0.10, 0.02))
 		b.pressed.connect(f)
 		dbg_puces.add_child(b)
-	if k + 1 < j.size() and int(j[k + 1][1]) > int(j[k][1]):  # la ligne appelle une fonction visible
+	if false and k + 1 < j.size() and int(j[k + 1][1]) > int(j[k][1]):  # (remplacé par « inspecter », à côté des valeurs renvoyées)
 		var lc := _locate(dbg.rid, int(j[k + 1][0]))
 		var ev: CodeEdit = views.get(String(lc[0]))
 		var nom := _def_de(ev, int(lc[1])) if ev != null else ""
@@ -1120,8 +1120,9 @@ func _dbg_vars_maj() -> void:
 	var depth: int = vm.frames.size()
 	if depth > 0:
 		var nom := "fonction"
-		if dbg_k < dbg.journal.size():
-			var lc := _locate(dbg.rid, int(dbg.journal[dbg_k][0]))
+		var ki := dbg_k if dbg_k < dbg.journal.size() else dbg_fait  # (en fin de journée : la dernière ligne exécutée)
+		if ki >= 0 and ki < dbg.journal.size():
+			var lc := _locate(dbg.rid, int(dbg.journal[ki][0]))
 			var ev: CodeEdit = views.get(String(lc[0]))
 			if ev != null:
 				nom = _def_de(ev, int(lc[1]))
@@ -1221,13 +1222,29 @@ func _dbg_vars_maj() -> void:
 				sb2.bg_color = Color(0.45, 0.60, 0.95, 0.18)
 				sb2.set_corner_radius_all(4)
 				sb2.content_margin_left = 8
+				sb2.content_margin_right = 4
 				row2.add_theme_stylebox_override("panel", sb2)
+				var hb2 := HBoxContainer.new()
+				row2.add_child(hb2)
 				var l2 := Label.new()
 				l2.text = "%s  →  %s" % [r[2], r[3]]
+				l2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				l2.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 				l2.add_theme_font_size_override("font_size", 14)
 				l2.add_theme_color_override("font_color", Color(0.90, 0.92, 0.96))
-				row2.add_child(l2)
+				hb2.add_child(l2)
+				var deb: int = int(r[4]) if r.size() > 4 else -1
+				if deb >= 0 and deb < int(r[0]) and deb < dbg.journal.size() and int(dbg.journal[deb][1]) > d0:
+					# une de tes fonctions : revenir à l'appel et la suivre pas à pas
+					var bi := Button.new()
+					bi.text = "inspecter"
+					bi.tooltip_text = "Revenir au moment de cet appel et suivre la fonction ligne par ligne"
+					bi.focus_mode = Control.FOCUS_NONE
+					bi.add_theme_font_size_override("font_size", 13)
+					_apply_colors(bi, Color(0.20, 0.38, 0.62))
+					bi.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+					bi.pressed.connect(func(): _dbg_aller(deb))
+					hb2.add_child(bi)
 				dbg_vars_box.add_child(row2)
 				nb += 1
 	dbg_vars_btn.text = ("▾ Variables et retours (%d)" if dbg_vars_ouvert else "▸ Variables et retours (%d)") % nb
@@ -1366,6 +1383,21 @@ func _dbg_aller(k: int, depuis := -2) -> void:
 		dbg_fleche = []
 		if dbg_fait >= 0:
 			_mark_line(rid, int(dbg.journal[dbg_fait][0]), DBG_LINE)
+		var vme = null
+		for rb in world.robots:
+			if rb.id == rid:
+				vme = rb.vm
+		if vme != null and not vme.error.is_empty():  # le robot est tombé en panne : on montre la ligne fautive
+			var lce := _locate(rid, int(vme.error.line))
+			if String(lce[0]).ends_with("#com"):
+				if open_robot != COMMUNES:
+					_open_editor(COMMUNES)
+			elif open_robot != rid:
+				_open_editor(rid)
+			_mark_line(rid, int(vme.error.line), ERROR_LINE)
+			var ee: CodeEdit = views.get(String(lce[0]))
+			if ee != null:
+				_centrer_plus_tard(ee, int(lce[1]) - 1)
 		if dbg_puces != null:
 			dbg_puces.visible = false
 	dbg_rouge.disabled = _dbg_points().is_empty()
@@ -1373,7 +1405,14 @@ func _dbg_aller(k: int, depuis := -2) -> void:
 	for idv in views:
 		views[idv].queue_redraw()
 	var h := _hhmm(world.heure(float(world.tick_n)))
-	if fin:
+	var en_panne := false
+	for rb in world.robots:
+		if rb.id == rid and not rb.vm.error.is_empty():
+			en_panne = true
+	if fin and en_panne:
+		dbg_info.text = "%s est en panne :\nvoir l'erreur dans les sorties" % _robot_name(rid)
+		_set_out(true)
+	elif fin:
 		var st: String = {"victoire": "Victoire", "defaite": "Échec", "coupe": "(journée trop longue : arrêtée)"}.get(dbg.fin_statut, "Fin")
 		dbg_info.text = "Fin de la journée — %s\n%s" % [st, h]
 	else:
