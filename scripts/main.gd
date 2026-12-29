@@ -116,6 +116,7 @@ var dbg_btn: Button  # l'icône (la coccinelle) qui ouvre le mode
 var dbg_bulle: PanelContainer = null  # la valeur d'une variable cliquée
 var dbg_bulle_txt: Label
 var dbg_glisse_x := -1.0  # (on glisse la poignée de l'heure)
+var dbg_fleche: Array = []  # [éditeur, ligne] : la ligne qui va s'exécuter au prochain clic
 var dbg_glisse_cible := -1  # l'étape visée en glissant
 var dbg_glisse_t := 0  # (ms) la dernière fois que le magasin a suivi la poignée
 var dbg_puces: HBoxContainer = null  # « entrer dans … » / « revenir à l'appel », au bout de la ligne surlignée
@@ -1017,6 +1018,17 @@ func _dbg_puces_place(e: CodeEdit) -> void:
 ## chaque ligne qui donne une valeur à une variable montre sa valeur actuelle, en gris.
 func _dbg_valeurs_draw(e: CodeEdit) -> void:
 	_dbg_puces_place(e)
+	if dbg != null and dbg_fleche.size() == 2 and dbg_fleche[0] == e:  # la flèche de la prochaine ligne
+		var lf: int = int(dbg_fleche[1]) - 1
+		var txt := e.get_line(lf)
+		var ind := txt.length() - txt.strip_edges(true, false).length()
+		var r := e.get_rect_at_line_column(lf, ind)  # (juste devant le premier caractère de la ligne)
+		if r.position.y >= 0:
+			var cy := r.position.y + r.size.y * 0.5
+			var x0 := r.position.x - 19.0
+			var col := Color(0.45, 0.75, 1.0)
+			e.draw_rect(Rect2(Vector2(x0, cy - 2.5), Vector2(9, 5)), col)
+			e.draw_colored_polygon(PackedVector2Array([Vector2(x0 + 8, cy - 7), Vector2(x0 + 16, cy), Vector2(x0 + 8, cy + 7)]), col)
 	if true:  # (essai des valeurs au bout des lignes : pas retenu, remplacé par le panneau des variables)
 		return
 	if dbg == null or dbg_k >= dbg.journal.size() or world == null:
@@ -1259,6 +1271,7 @@ func _dbg_fermer() -> void:
 	if dbg == null:
 		return
 	dbg = null
+	dbg_fleche = []
 	_dbg_bulle_cacher()
 	_dbg_barre(false)
 	if dbg_puces != null:
@@ -1279,6 +1292,7 @@ func _dbg_barre(on: bool) -> void:
 	speed_btn.visible = not on
 	dbg_bar.visible = on
 	dbg_info.visible = on
+	dbg_btn.visible = not on  # (déjà en mode débogage : on en sort avec ✕)
 	dbg_vars.visible = on
 	dbg_avant = {}
 	time_bar.mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
@@ -1286,6 +1300,7 @@ func _dbg_barre(on: bool) -> void:
 	for id in views:
 		var e: CodeEdit = views[id]
 		e.gutters_draw_breakpoints_gutter = on
+		e.highlight_current_line = not on  # (sinon la ligne du curseur ressemble à la ligne surlignée)
 
 
 ## Montre l'étape k : la journée rejouée jusque-là, la ligne que le robot va exécuter surlignée (dans son
@@ -1315,15 +1330,23 @@ func _dbg_aller(k: int) -> void:
 		elif open_robot != rid:
 			_open_editor(rid)
 		last_robot = rid
-		_mark_line(rid, line, DBG_LINE)
+		# comme Codexo : surligner la ligne qu'on vient d'exécuter (ses effets sont déjà visibles) ;
+		# une petite flèche dans la marge montre celle qui va s'exécuter au prochain clic
+		if k > 0:
+			_mark_line(rid, int(dbg.journal[k - 1][0]), DBG_LINE)
 		var e: CodeEdit = views.get(String(lc[0]))
+		dbg_fleche = [e, int(lc[1])]
 		if e != null:
 			e.set_caret_line(int(lc[1]) - 1)
 			e.center_viewport_to_caret()
 			_centrer_plus_tard(e, int(lc[1]) - 1)  # (une fois l'onglet et le panneau des variables en place)
 			_dbg_puces_maj(e, int(lc[1]))
-	elif dbg_puces != null:
-		dbg_puces.visible = false
+	else:
+		dbg_fleche = []
+		if k > 0:
+			_mark_line(rid, int(dbg.journal[k - 1][0]), DBG_LINE)
+		if dbg_puces != null:
+			dbg_puces.visible = false
 	dbg_rouge.disabled = _dbg_points().is_empty()
 	_dbg_vars_maj()
 	for idv in views:
