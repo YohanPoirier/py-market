@@ -1017,17 +1017,6 @@ func _dbg_puces_place(e: CodeEdit) -> void:
 ## chaque ligne qui donne une valeur à une variable montre sa valeur actuelle, en gris.
 func _dbg_valeurs_draw(e: CodeEdit) -> void:
 	_dbg_puces_place(e)
-	if dbg != null and dbg_fleche.size() == 2 and dbg_fleche[0] == e:  # la flèche de la prochaine ligne
-		var lf: int = int(dbg_fleche[1]) - 1
-		var txt := e.get_line(lf)
-		var ind := txt.length() - txt.strip_edges(true, false).length()
-		var r := e.get_rect_at_line_column(lf, ind)  # (juste devant le premier caractère de la ligne)
-		if r.position.y >= 0:
-			var cy := r.position.y + r.size.y * 0.5
-			var x0 := r.position.x - 19.0
-			var col := Color(0.45, 0.75, 1.0)
-			e.draw_rect(Rect2(Vector2(x0, cy - 2.5), Vector2(9, 5)), col)
-			e.draw_colored_polygon(PackedVector2Array([Vector2(x0 + 8, cy - 7), Vector2(x0 + 16, cy), Vector2(x0 + 8, cy + 7)]), col)
 	if true:  # (essai des valeurs au bout des lignes : pas retenu, remplacé par le panneau des variables)
 		return
 	if dbg == null or dbg_k >= dbg.journal.size() or world == null:
