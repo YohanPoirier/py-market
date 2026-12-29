@@ -2619,7 +2619,7 @@ func _open_editor(id: String) -> void:
 	cam_paused = false  # la vue se remet à suivre le robot dès qu'on (ré)ouvre un éditeur
 	for k in boxes:
 		boxes[k].visible = (k == id)
-		editors[k].editable = not running and not fixed.get(k, false)
+		editors[k].editable = not fixed.get(k, false)  # (même pendant la journée : modifier le programme l'arrête)
 	view.selected_id = "" if id == COMMUNES else id
 	if id == COMMUNES:
 		editor_title.text = "Fonctions communes"
