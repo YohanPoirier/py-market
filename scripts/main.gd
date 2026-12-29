@@ -105,6 +105,12 @@ var dbg_k := 0  # l'étape montrée
 var dbg_bar: HBoxContainer
 var dbg_info: Label
 var dbg_heure: LineEdit
+var dbg_vars: VBoxContainer  # le panneau des variables (mode débogage)
+var dbg_vars_btn: Button
+var dbg_vars_scroll: ScrollContainer
+var dbg_vars_box: VBoxContainer
+var dbg_vars_ouvert := true
+var dbg_avant: Dictionary = {}  # cadre -> nom -> valeur (texte), à l'étape montrée juste avant
 var dbg_rouge: Button  # « jusqu'au point rouge » (grisé tant qu'il n'y a pas de point rouge)
 var dbg_btn: Button  # l'icône (la coccinelle) qui ouvre le mode
 var dbg_bulle: PanelContainer = null  # la valeur d'une variable cliquée
@@ -793,8 +799,9 @@ func _build_bottom_bar() -> void:
 	mk.call("  ✕  ", "Quitter le mode débogage", func(): _dbg_fermer(), Color(0.42, 0.24, 0.48))
 	mk.call("◀ Reculer", "Revenir à l'étape d'avant", func(): _dbg_aller(dbg_k - 1))
 	mk.call("Avancer ▶", "Exécuter la ligne surlignée. Si elle appelle une de tes fonctions, celle-ci s'exécute d'un coup : pour la suivre, clique sur « entrer dans … » au bout de la ligne", func(): _dbg_aller(dbg.par_dessus(dbg_k)))
-	dbg_rouge = mk.call("Jusqu'au point rouge ▶▶", "Avancer jusqu'à la prochaine ligne marquée d'un point rouge. Pour en poser un, clique dans la marge, à gauche du numéro de la ligne", func(): _dbg_aller(dbg.jusqu_a(dbg_k, _dbg_points())))
+	dbg_rouge = mk.call("▶▶", "Avancer jusqu'à la prochaine ligne marquée d'un point rouge. Pour en poser un, clique dans la marge, à gauche du numéro de la ligne", func(): _dbg_aller(dbg.jusqu_a(dbg_k, _dbg_points())))
 	dbg_rouge.icon = _point_rouge_icon()
+	dbg_rouge.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	dbg_heure = LineEdit.new()
 	dbg_heure.placeholder_text = "Aller à…"
 	dbg_heure.tooltip_text = "Aller à une heure (puis Entrée) ; on peut aussi cliquer sur la barre de l'heure"
@@ -1008,6 +1015,8 @@ func _dbg_puces_place(e: CodeEdit) -> void:
 ## chaque ligne qui donne une valeur à une variable montre sa valeur actuelle, en gris.
 func _dbg_valeurs_draw(e: CodeEdit) -> void:
 	_dbg_puces_place(e)
+	if true:  # (essai des valeurs au bout des lignes : pas retenu, remplacé par le panneau des variables)
+		return
 	if dbg == null or dbg_k >= dbg.journal.size() or world == null:
 		return
 	var lc := _locate(dbg.rid, int(dbg.journal[dbg_k][0]))
@@ -1078,6 +1087,118 @@ func _dbg_valeurs_draw(e: CodeEdit) -> void:
 		if l == cur_l and dbg_puces != null and dbg_puces.visible:
 			continue  # (la ligne surlignée porte déjà ses puces)
 		e.draw_string(font, Vector2(x, r.position.y + r.size.y * 0.5 + fs * 0.35), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs - 1, Color(0.62, 0.78, 0.62, 0.85))
+
+
+func _centrer_plus_tard(e: CodeEdit, l: int) -> void:
+	for i in 2:
+		await get_tree().process_frame
+	if is_instance_valid(e):
+		e.set_line_as_center_visible(l)
+		e.queue_redraw()
+
+
+## Le panneau des variables : un cadre par fonction en cours (la plus récente en haut), puis le
+## programme principal, puis les variables partagées ; « Créée » / « Modifiée » depuis l'étape d'avant.
+func _dbg_vars_maj() -> void:
+	if dbg == null or world == null:
+		return
+	var vm = null
+	for rb in world.robots:
+		if rb.id == dbg.rid:
+			vm = rb.vm
+	if vm == null:
+		return
+	for c in dbg_vars_box.get_children():
+		dbg_vars_box.remove_child(c)
+		c.queue_free()
+	# les cadres : [titre, variables]
+	var cadres: Array = []
+	var depth: int = vm.frames.size()
+	if depth > 0:
+		var nom := "fonction"
+		if dbg_k < dbg.journal.size():
+			var lc := _locate(dbg.rid, int(dbg.journal[dbg_k][0]))
+			var ev: CodeEdit = views.get(String(lc[0]))
+			if ev != null:
+				nom = _def_de(ev, int(lc[1]))
+		cadres.append(["%s()" % nom, vm.vars])
+		cadres.append(["Programme principal", vm.globals_])
+	else:
+		cadres.append(["Programme principal", vm.vars])
+	if not world.partage.is_empty():
+		cadres.append(["Variables partagées", world.partage])
+	var nb := 0
+	var maintenant: Dictionary = {}
+	for cd in cadres:
+		var titre: String = cd[0]
+		var vs: Dictionary = cd[1]
+		var noms: Array = []
+		for key in vs:
+			var v = vs[key]
+			if v is Object and v.has_method("call_fn"):  # (pas les fonctions)
+				continue
+			if String(key).begins_with("_") or vm.funcs.has(key):
+				continue
+			if titre != "Variables partagées" and world.partage.has(key):  # (montrées à part)
+				continue
+			noms.append(String(key))
+		maintenant[titre] = {}
+		var h := Label.new()
+		h.text = titre
+		h.add_theme_font_size_override("font_size", 13)
+		h.add_theme_color_override("font_color", Color(0.62, 0.74, 0.95))
+		dbg_vars_box.add_child(h)
+		if noms.is_empty():
+			var l0 := Label.new()
+			l0.text = "    (aucune variable)"
+			l0.add_theme_font_size_override("font_size", 13)
+			l0.add_theme_color_override("font_color", Color(0.55, 0.57, 0.62))
+			dbg_vars_box.add_child(l0)
+		for nm in noms:
+			var rv: String = PyOps._repr(vs[nm])
+			if rv.length() > 120:  # (un grand dictionnaire comme plan : le début suffit ; clic dans le code pour plus)
+				rv = rv.substr(0, 119) + "…"
+			maintenant[titre][nm] = rv
+			var etat := ""
+			if dbg_avant.has(titre):
+				if not dbg_avant[titre].has(nm):
+					etat = "Créée"
+				elif dbg_avant[titre][nm] != rv:
+					etat = "Modifiée"
+			var row := PanelContainer.new()
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = {"Créée": Color(0.25, 0.55, 0.32, 0.35), "Modifiée": Color(0.85, 0.60, 0.15, 0.30)}.get(etat, Color(1, 1, 1, 0.03))
+			sb.set_corner_radius_all(4)
+			sb.content_margin_left = 8
+			sb.content_margin_right = 6
+			row.add_theme_stylebox_override("panel", sb)
+			var hb := HBoxContainer.new()
+			hb.add_theme_constant_override("separation", 10)
+			row.add_child(hb)
+			var ln := Label.new()
+			ln.text = nm
+			ln.custom_minimum_size = Vector2(90, 0)
+			ln.add_theme_font_size_override("font_size", 14)
+			ln.add_theme_color_override("font_color", Color(0.90, 0.92, 0.96))
+			hb.add_child(ln)
+			var lvv := Label.new()
+			lvv.text = rv
+			lvv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lvv.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+			lvv.add_theme_font_size_override("font_size", 14)
+			lvv.add_theme_color_override("font_color", Color(0.98, 0.85, 0.55))
+			hb.add_child(lvv)
+			if etat != "":
+				var le := Label.new()
+				le.text = etat
+				le.add_theme_font_size_override("font_size", 12)
+				le.add_theme_color_override("font_color", Color(0.75, 0.95, 0.75) if etat == "Créée" else Color(1.0, 0.82, 0.45))
+				hb.add_child(le)
+			dbg_vars_box.add_child(row)
+			nb += 1
+	dbg_avant = maintenant
+	dbg_vars_btn.text = ("▾ Variables (%d)" if dbg_vars_ouvert else "▸ Variables (%d)") % nb
+	dbg_vars_scroll.visible = dbg_vars_ouvert
 
 
 ## La ligne l (comptée de 1) est-elle dans le corps d'une fonction ?
@@ -1156,6 +1277,8 @@ func _dbg_barre(on: bool) -> void:
 	speed_btn.visible = not on
 	dbg_bar.visible = on
 	dbg_info.visible = on
+	dbg_vars.visible = on
+	dbg_avant = {}
 	time_bar.mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
 	time_bar.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if on else Control.CURSOR_ARROW
 	for id in views:
@@ -1195,10 +1318,12 @@ func _dbg_aller(k: int) -> void:
 		if e != null:
 			e.set_caret_line(int(lc[1]) - 1)
 			e.center_viewport_to_caret()
+			_centrer_plus_tard(e, int(lc[1]) - 1)  # (une fois l'onglet et le panneau des variables en place)
 			_dbg_puces_maj(e, int(lc[1]))
 	elif dbg_puces != null:
 		dbg_puces.visible = false
 	dbg_rouge.disabled = _dbg_points().is_empty()
+	_dbg_vars_maj()
 	for idv in views:
 		views[idv].queue_redraw()
 	var h := _hhmm(world.heure(float(world.tick_n)))
@@ -1487,6 +1612,28 @@ func _build_editor_panel() -> void:
 	mem_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	mem_label.visible = false
 	ev.add_child(mem_label)
+	# mode débogage : l'état des variables, repliable, en bas de l'éditeur (comme dans Codexo)
+	dbg_vars = VBoxContainer.new()
+	dbg_vars.visible = false
+	dbg_vars.add_theme_constant_override("separation", 2)
+	ev.add_child(dbg_vars)
+	dbg_vars_btn = Button.new()
+	dbg_vars_btn.flat = true
+	dbg_vars_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	dbg_vars_btn.add_theme_font_size_override("font_size", 15)
+	dbg_vars_btn.add_theme_color_override("font_color", Color(0.96, 0.79, 0.42))
+	dbg_vars_btn.pressed.connect(func():
+		dbg_vars_ouvert = not dbg_vars_ouvert
+		_dbg_vars_maj())
+	dbg_vars.add_child(dbg_vars_btn)
+	dbg_vars_scroll = ScrollContainer.new()
+	dbg_vars_scroll.custom_minimum_size = Vector2(0, 190)
+	dbg_vars_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dbg_vars.add_child(dbg_vars_scroll)
+	dbg_vars_box = VBoxContainer.new()
+	dbg_vars_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dbg_vars_box.add_theme_constant_override("separation", 1)
+	dbg_vars_scroll.add_child(dbg_vars_box)
 
 
 func _tab_button() -> Button:
