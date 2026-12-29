@@ -631,8 +631,7 @@ func _draw_time_bar() -> void:
 	else:  # sinon, la partie déjà passée est éclaircie, comme une barre de progression
 		tb.draw_rect(Rect2(r.position, Vector2(cx - r.position.x, r.size.y)), Color(1, 1, 1, 0.28))
 		tb.draw_line(Vector2(cx, r.position.y), Vector2(cx, r.end.y), Color(1.0, 0.85, 0.30), 2.0)
-	var etat := "" if ouvre > 50.0 else (" · ouvert" if h >= ouvre and h < ferme else " · fermé")
-	var lbl := _hhmm(h) + etat
+	var lbl := _hhmm(h)  # (ouvert / fermé : la couleur de la barre suffit)
 	var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	var lx := clampf(cx - tw / 2.0, 0.0, tb.size.x - tw)
 	tb.draw_string(font, Vector2(lx, 15), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1.0, 0.93, 0.70))
