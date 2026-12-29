@@ -42,7 +42,9 @@ var dbg_hi := 0
 var dbg_count := 0
 var dbg_prev := -1
 var dbg_arrete := false
-var dbg_n_reprise := -1  # (arrêt au milieu d'un tick : les instructions déjà faites ce tick-là)
+var dbg_n_reprise := -1
+# (débogage) les valeurs renvoyées par les appels : [étapes déjà comptées, profondeur, appel, valeur]
+var dbg_retours: Array = []  # (arrêt au milieu d'un tick : les instructions déjà faites ce tick-là)
 
 
 ## Un nom de fonction utilisé sans parenthèses (« avancer », « x = lire_pile », « print(len) »).
@@ -303,6 +305,8 @@ func step() -> void:
 			vars = fr.vars
 			pc = fr.pc
 			stack.push_back(rv)
+			if dbg_stop >= 0 and rv != null:
+				_dbg_retour(String(fr.get("fn", "")) + "(…)", rv)
 		elif op == Comp.CALL:
 			var args2: Array = []
 			for i in ins[2]:
@@ -326,11 +330,27 @@ func step() -> void:
 			if res == null:
 				return
 			stack.push_back(res.value)
+			if dbg_stop >= 0 and res.value != null:
+				var ta: Array = []
+				for a in args2:
+					ta.append(PyOps._repr(a))
+				_dbg_retour("%s(%s)" % [ins[1], ", ".join(ta)], res.value)
 			if res.cost > 0:
 				wait = res.cost - 1
 				return
 	# seuil de réflexion dépassé sans action : le robot perd ce tour, on reprendra ici au tick suivant
 	thinking = true
+
+
+func _dbg_retour(appel: String, v) -> void:
+	var t: String = PyOps._repr(v)
+	if t.length() > 80:
+		t = t.substr(0, 79) + "…"
+	if appel.length() > 50:
+		appel = appel.substr(0, 49) + "…)"
+	dbg_retours.append([dbg_count, frames.size(), appel, t])
+	if dbg_retours.size() > 400:
+		dbg_retours = dbg_retours.slice(200)
 
 
 ## Indice k d'une liste ou d'un tuple (négatif : depuis la fin) ; -1 après une erreur.

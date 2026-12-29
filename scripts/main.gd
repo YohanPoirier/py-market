@@ -59,6 +59,7 @@ var views: Dictionary = {}  # vue -> CodeEdit : l'éditeur du joueur et les morc
 var boxes: Dictionary = {}  # id du robot -> boîte qui contient ses vues
 var offs: Dictionary = {}  # id du robot -> {"nlib", "ned"} : où commence chaque morceau du programme
 var libs: Dictionary = {}  # id du robot -> fonctions reprises d'un niveau précédent (lecture seule)
+var fixed_src: Dictionary = {}  # robot repris -> son programme d'origine (pour « Charger la bonne réponse »)
 var fixed: Dictionary = {}  # id du robot -> vrai si son programme est repris tel quel d'un autre niveau
 const COMMUNES := "communes"  # l'onglet « Fonctions communes » (un éditeur partagé par tous les robots)
 var last_robot := ""  # le dernier robot ouvert (son onglet est à côté de celui des fonctions communes)
@@ -116,6 +117,7 @@ var dbg_btn: Button  # l'icône (la coccinelle) qui ouvre le mode
 var dbg_bulle: PanelContainer = null  # la valeur d'une variable cliquée
 var dbg_bulle_txt: Label
 var dbg_glisse_x := -1.0  # (on glisse la poignée de l'heure)
+var dbg_fait := -1  # l'étape (du journal) de la ligne qu'on vient d'exécuter
 var dbg_fleche: Array = []  # [éditeur, ligne] : la ligne qui va s'exécuter au prochain clic
 var dbg_glisse_cible := -1  # l'étape visée en glissant
 var dbg_glisse_t := 0  # (ms) la dernière fois que le magasin a suivi la poignée
@@ -800,7 +802,7 @@ func _build_bottom_bar() -> void:
 		return b
 	mk.call("  ✕  ", "Quitter le mode débogage", func(): _dbg_fermer(), Color(0.42, 0.24, 0.48))
 	mk.call("◀ Reculer", "Revenir à l'étape d'avant", func(): _dbg_aller(dbg_k - 1))
-	mk.call("Avancer ▶", "Exécuter la ligne surlignée. Si elle appelle une de tes fonctions, celle-ci s'exécute d'un coup : pour la suivre, clique sur « entrer dans … » au bout de la ligne", func(): _dbg_aller(dbg.par_dessus(dbg_k)))
+	mk.call("Avancer ▶", "Exécuter la ligne suivante. Si elle appelle une de tes fonctions, celle-ci s'exécute d'un coup : pour la suivre, clique sur « entrer dans … » au bout de la ligne", func(): _dbg_aller(dbg.par_dessus(dbg_k), dbg_k))
 	dbg_rouge = mk.call("▶▶", "Avancer jusqu'à la prochaine ligne marquée d'un point rouge. Pour en poser un, clique dans la marge, à gauche du numéro de la ligne", func(): _dbg_aller(dbg.jusqu_a(dbg_k, _dbg_points())))
 	dbg_rouge.icon = _point_rouge_icon()
 	dbg_rouge.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -1199,7 +1201,36 @@ func _dbg_vars_maj() -> void:
 			dbg_vars_box.add_child(row)
 			nb += 1
 	dbg_avant = maintenant
-	dbg_vars_btn.text = ("▾ Variables (%d)" if dbg_vars_ouvert else "▸ Variables (%d)") % nb
+	# les valeurs renvoyées par les appels de la ligne qu'on vient d'exécuter (sol(), une de tes fonctions…)
+	if dbg_fait >= 0 and dbg_fait < dbg.journal.size():
+		var d0 := int(dbg.journal[dbg_fait][1])
+		var rets: Array = []
+		for r in vm.dbg_retours:
+			if int(r[0]) > dbg_fait and int(r[0]) <= dbg_k and int(r[1]) == d0:
+				rets.append(r)
+		if not rets.is_empty():
+			var lcf := _locate(dbg.rid, int(dbg.journal[dbg_fait][0]))
+			var h2 := Label.new()
+			h2.text = "Valeurs renvoyées (ligne %d)" % int(lcf[1])
+			h2.add_theme_font_size_override("font_size", 13)
+			h2.add_theme_color_override("font_color", Color(0.62, 0.74, 0.95))
+			dbg_vars_box.add_child(h2)
+			for r in rets.slice(maxi(0, rets.size() - 6)):
+				var row2 := PanelContainer.new()
+				var sb2 := StyleBoxFlat.new()
+				sb2.bg_color = Color(0.45, 0.60, 0.95, 0.18)
+				sb2.set_corner_radius_all(4)
+				sb2.content_margin_left = 8
+				row2.add_theme_stylebox_override("panel", sb2)
+				var l2 := Label.new()
+				l2.text = "%s  →  %s" % [r[2], r[3]]
+				l2.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+				l2.add_theme_font_size_override("font_size", 14)
+				l2.add_theme_color_override("font_color", Color(0.90, 0.92, 0.96))
+				row2.add_child(l2)
+				dbg_vars_box.add_child(row2)
+				nb += 1
+	dbg_vars_btn.text = ("▾ Variables et retours (%d)" if dbg_vars_ouvert else "▸ Variables et retours (%d)") % nb
 	dbg_vars_scroll.visible = dbg_vars_ouvert
 
 
@@ -1228,7 +1259,7 @@ func _dbg_ouvrir() -> void:
 		_stop()
 	_save_editors()
 	var lv: Dictionary = levels[cur]
-	var rid := open_robot if open_robot != "" and open_robot != COMMUNES and editors.has(open_robot) and not fixed.get(open_robot, false) else ""
+	var rid := open_robot if open_robot != "" and open_robot != COMMUNES and editors.has(open_robot) else ""
 	if rid == "":
 		for spec in lv.get("robots", []):
 			if editors.has(spec.id) and not fixed.get(spec.id, false):
@@ -1244,7 +1275,7 @@ func _dbg_ouvrir() -> void:
 	if derniere_graine < 0:
 		derniere_graine = test_graine if test_graine >= 0 else _new_attack_id()
 	var o: Dictionary = offs[rid]
-	dbg = Debogueur.new(lv, compiled, derniere_graine, rid, int(o.nlib), int(o.nlib) + int(o.get("ncom", 0)) + int(o.ned))
+	dbg = Debogueur.new(lv, compiled, derniere_graine, rid, int(o.get("nacq", 0)), 1 << 30)  # (toutes les lignes, sauf la boîte à outils)
 	dbg.faire_journal()
 	if dbg.journal.is_empty():
 		_log("[color=#f5c96b]Mode débogage : %s n'exécute aucune ligne.[/color]" % _robot_name(rid))
@@ -1293,10 +1324,12 @@ func _dbg_barre(on: bool) -> void:
 
 ## Montre l'étape k : la journée rejouée jusque-là, la ligne que le robot va exécuter surlignée (dans son
 ## programme ou dans les fonctions communes), les sorties de la journée jusqu'à cet instant.
-func _dbg_aller(k: int) -> void:
+## Montre l'étape k ; depuis : l'étape de la ligne qu'on vient d'exécuter (par défaut, celle juste avant).
+func _dbg_aller(k: int, depuis := -2) -> void:
 	if dbg == null:
 		return
 	k = clampi(k, 0, dbg.journal.size())
+	dbg_fait = depuis if depuis >= 0 and depuis < k else k - 1
 	dbg_k = k
 	_dbg_bulle_cacher()
 	world = dbg.monde_a(k)
@@ -1320,8 +1353,8 @@ func _dbg_aller(k: int) -> void:
 		last_robot = rid
 		# comme Codexo : surligner la ligne qu'on vient d'exécuter (ses effets sont déjà visibles) ;
 		# une petite flèche dans la marge montre celle qui va s'exécuter au prochain clic
-		if k > 0:
-			_mark_line(rid, int(dbg.journal[k - 1][0]), DBG_LINE)
+		if dbg_fait >= 0:
+			_mark_line(rid, int(dbg.journal[dbg_fait][0]), DBG_LINE)
 		var e: CodeEdit = views.get(String(lc[0]))
 		dbg_fleche = [e, int(lc[1])]
 		if e != null:
@@ -1331,8 +1364,8 @@ func _dbg_aller(k: int) -> void:
 			_dbg_puces_maj(e, int(lc[1]))
 	else:
 		dbg_fleche = []
-		if k > 0:
-			_mark_line(rid, int(dbg.journal[k - 1][0]), DBG_LINE)
+		if dbg_fait >= 0:
+			_mark_line(rid, int(dbg.journal[dbg_fait][0]), DBG_LINE)
 		if dbg_puces != null:
 			dbg_puces.visible = false
 	dbg_rouge.disabled = _dbg_points().is_empty()
@@ -2372,8 +2405,11 @@ func _help_text(tab: String) -> String:
 func _save_editors() -> void:
 	if cur < levels.size():
 		for id in editors:
-			if not fixed.get(id, false):
+			if editors[id].visible or id == COMMUNES:  # (tout se modifie, même un programme repris)
 				codes[_key(id)] = editors[id].text
+		for vid in views:  # les fonctions reprises et le programme d'Otto, s'ils ont été modifiés
+			if String(vid).ends_with("#lib") or String(vid).ends_with("#prog"):
+				codes[_key(String(vid).get_slice("#", 0)) + "#" + String(vid).get_slice("#", 1)] = views[vid].text
 
 
 func _select_level(idx: int) -> void:
@@ -2398,6 +2434,7 @@ func _select_level(idx: int) -> void:
 	offs.clear()
 	libs.clear()
 	fixed.clear()
+	fixed_src.clear()
 	marks.clear()
 	open_robot = ""
 	last_robot = ""
@@ -2418,9 +2455,9 @@ func _select_level(idx: int) -> void:
 		libs[spec.id] = ""
 		if spec.has("importe"):
 			libs[spec.id] = _code_from(spec.importe.niveau, spec.importe.get("robot", spec.id))
-			var lab := _wlabel("Tes fonctions, écrites au niveau « %s » (lecture seule) :" % _level_title(spec.importe.niveau))
+			var lab := _wlabel("Tes fonctions, écrites au niveau « %s » :" % _level_title(spec.importe.niveau))
 			box.add_child(lab)
-			var lv_lib := _ro_view(libs[spec.id])
+			var lv_lib := _ro_view(codes.get(_key(spec.id) + "#lib", libs[spec.id]))
 			box.add_child(lv_lib)
 			views[spec.id + "#lib"] = lv_lib
 		if spec.get("lecture_seule", false):
@@ -2429,9 +2466,9 @@ func _select_level(idx: int) -> void:
 			e.editable = false
 			e.visible = false
 		elif fixed[spec.id]:
-			box.add_child(_wlabel("Ton programme du niveau « %s », repris tel quel (lecture seule) :" % _level_title(spec.fige)))
-			e.text = src_fixed
-			e.editable = false
+			box.add_child(_wlabel("Ton programme du niveau « %s », repris tel quel (tu peux le modifier) :" % _level_title(spec.fige)))
+			e.text = codes.get(_key(spec.id), src_fixed)
+			fixed_src[spec.id] = src_fixed
 		else:
 			e.text = codes.get(_key(spec.id), _code_de_depart(spec))
 		if spec.get("zone", "") == "fonctions":
@@ -2443,8 +2480,8 @@ func _select_level(idx: int) -> void:
 		editors[spec.id] = e
 		views[spec.id] = e
 		if spec.has("programme"):
-			box.add_child(_wlabel("Programme principal, installé par Otto (lecture seule) :"))
-			var pv := _ro_view(spec.programme)
+			box.add_child(_wlabel("Programme principal, installé par Otto (tu peux le modifier) :"))
+			var pv := _ro_view(codes.get(_key(spec.id) + "#prog", spec.programme))
 			box.add_child(pv)
 			views[spec.id + "#prog"] = pv
 	if lv.get("communes", false):
@@ -2528,8 +2565,12 @@ func _ro_view(text: String) -> CodeEdit:
 	var v := _make_editor()
 	v.visible = true
 	v.text = text.strip_edges(false, true)
-	v.editable = false
 	v.highlight_current_line = false
+	v.text_changed.connect(func():
+		if running:
+			_stop()
+		if dbg != null:
+			_dbg_fermer())
 	v.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	v.scroll_fit_content_height = true
 	v.add_theme_color_override("background_color", Color(0.10, 0.11, 0.14))
@@ -2619,7 +2660,7 @@ func _open_editor(id: String) -> void:
 	cam_paused = false  # la vue se remet à suivre le robot dès qu'on (ré)ouvre un éditeur
 	for k in boxes:
 		boxes[k].visible = (k == id)
-		editors[k].editable = not fixed.get(k, false)  # (même pendant la journée : modifier le programme l'arrête)
+		editors[k].editable = true  # (rien n'est en lecture seule ; pendant la journée, modifier le programme l'arrête)
 	view.selected_id = "" if id == COMMUNES else id
 	if id == COMMUNES:
 		editor_title.text = "Fonctions communes"
@@ -2664,7 +2705,9 @@ func _on_reset_code() -> void:
 func _do_reset_code() -> void:
 	if open_robot == COMMUNES:
 		editors[COMMUNES].text = _communes_de_depart(levels[cur])
-	elif open_robot != "" and editors.has(open_robot) and not fixed.get(open_robot, false):
+	elif open_robot != "" and fixed_src.has(open_robot):  # un programme repris : sa version d'origine
+		editors[open_robot].text = fixed_src[open_robot]
+	elif open_robot != "" and editors.has(open_robot):
 		var spec0 := {}
 		for sp in levels[cur].get("robots", []):
 			if sp.id == open_robot:
@@ -2691,7 +2734,11 @@ func _compiler(signaler: bool) -> Dictionary:
 			if sp.id == id:
 				spec = sp
 		var avec_com := com_txt if not (spec.has("fige") or spec.get("lecture_seule", false)) else ""
-		var res := Interp.compile_robot(lv, spec, editors[id].text, libs.get(id, ""), avec_com)
+		var lib_txt: String = views[id + "#lib"].text if views.has(id + "#lib") else String(libs.get(id, ""))
+		if views.has(id + "#prog"):
+			spec = spec.duplicate()
+			spec["programme"] = views[id + "#prog"].text
+		var res := Interp.compile_robot(lv, spec, editors[id].text, lib_txt, avec_com)
 		offs[id] = {"nlib": int(res.get("nlib", 0)), "ned": int(res.get("ned", 0)), "nacq": int(res.get("nacq", 0)), "ncom": int(res.get("ncom", 0))}
 		if mem_limit > 0 and Interp.chars_used(editors[id].text) > mem_limit:
 			res = {"ok": false, "line": int(offs[id].nlib) + 1, "msg": "Mémoire pleine : le programme fait %d caractères, le robot n'en retient que %d. Raccourcis-le (une boucle peut aider)." % [Interp.chars_used(editors[id].text), mem_limit]}
@@ -2767,7 +2814,7 @@ func _set_running(r: bool) -> void:
 	_update_run_label(r)
 	attack_btn.disabled = r
 	for id in editors:
-		editors[id].editable = not fixed.get(id, false)  # (modifier le programme arrête la journée)
+		editors[id].editable = true  # (modifier le programme arrête la journée)
 
 
 ## (Phase de test) Remplit les éditeurs avec la solution du niveau, ou avec une mauvaise réponse typique
@@ -2780,7 +2827,9 @@ func _test_charger(mauvaise: bool) -> void:
 	var tm: Dictionary = lv.get("test_mauvaise", {}) if mauvaise else {}
 	var rob: Dictionary = tm.get("robots", {})
 	for id in editors:
-		if fixed.get(id, false):
+		if fixed.get(id, false):  # un programme repris : sa version d'origine
+			if fixed_src.has(id):
+				editors[id].text = fixed_src[id]
 			continue
 		if id == COMMUNES:
 			editors[id].text = String(tm.get("communes", lv.get("solution_communes", "")))
