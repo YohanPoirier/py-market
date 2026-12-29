@@ -1156,7 +1156,7 @@ func _dbg_vars_maj() -> void:
 			dbg_vars_box.add_child(l0)
 		for nm in noms:
 			var rv: String = PyOps._repr(vs[nm])
-			if rv.length() > 120:  # (un grand dictionnaire comme plan : le début suffit ; clic dans le code pour plus)
+			if rv.length() > 120:  # (un grand dictionnaire comme plan : le début suffit)
 				rv = rv.substr(0, 119) + "…"
 			maintenant[titre][nm] = rv
 			var etat := ""
@@ -1393,66 +1393,6 @@ func _time_bar_input(ev: InputEvent) -> void:
 	var lv: Dictionary = levels[cur]
 	var h: Array = lv.get("heures", [8.0, 20.0])
 	_dbg_aller(dbg.au_tick(_tick_de_heure(lerpf(float(h[0]), float(h[1]), f))))
-
-
-## Clic sur un nom dans l'éditeur, en mode débogage : sa valeur à cet instant (variable du robot suivi :
-## celle de la fonction en cours, sinon globale ; ou une variable partagée).
-func _dbg_clic_editeur(e: CodeEdit, ev: InputEvent) -> void:
-	if dbg == null or not (ev is InputEventMouseButton) or ev.button_index != MOUSE_BUTTON_LEFT or not ev.pressed:
-		return
-	var mot := e.get_word_at_pos(ev.position)
-	if mot == "" or not RegEx.create_from_string("^[A-Za-z_][A-Za-z_0-9]*$").search(mot):
-		_dbg_bulle_cacher()
-		return
-	var vm = null
-	for rb in world.robots:
-		if rb.id == dbg.rid:
-			vm = rb.vm
-	if vm == null:
-		return
-	var txt := ""
-	if vm.vars.has(mot):
-		txt = "%s = %s" % [mot, PyOps._repr(vm.vars[mot])]
-	elif not vm.frames.is_empty() and vm.globals_.has(mot):
-		txt = "%s = %s   (variable du programme principal)" % [mot, PyOps._repr(vm.globals_[mot])]
-	elif world.partage.has(mot):
-		txt = "%s = %s   (variable partagée)" % [mot, PyOps._repr(world.partage[mot])]
-	elif vm.funcs.has(mot) or World.API_ARITY.has(mot) or ["range", "len", "print", "abs", "min", "max", "int", "str"].has(mot):
-		txt = "%s : une fonction" % mot
-	elif ["for", "in", "if", "elif", "else", "while", "def", "return", "and", "or", "not", "True", "False", "None", "pass", "break", "continue"].has(mot):
-		_dbg_bulle_cacher()
-		return
-	else:
-		txt = "%s : pas (encore) de valeur ici" % mot
-	if txt.length() > 400:
-		txt = txt.substr(0, 400) + "…"
-	_dbg_bulle_montrer(txt, e.get_global_transform() * ev.position)
-
-
-func _dbg_bulle_montrer(txt: String, at: Vector2) -> void:
-	if dbg_bulle == null:
-		dbg_bulle = PanelContainer.new()
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.99, 0.95, 0.82)
-		sb.border_color = Color(0.85, 0.62, 0.20)
-		sb.set_border_width_all(1)
-		sb.set_corner_radius_all(6)
-		sb.set_content_margin_all(7)
-		dbg_bulle.add_theme_stylebox_override("panel", sb)
-		dbg_bulle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		dbg_bulle_txt = Label.new()
-		dbg_bulle_txt.add_theme_color_override("font_color", Color(0.15, 0.12, 0.08))
-		dbg_bulle_txt.add_theme_font_size_override("font_size", 15)
-		dbg_bulle_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		dbg_bulle.add_child(dbg_bulle_txt)
-		add_child(dbg_bulle)
-	dbg_bulle_txt.text = txt
-	var tw: float = dbg_bulle_txt.get_theme_font("font").get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-	dbg_bulle_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if tw > 420.0 else TextServer.AUTOWRAP_OFF
-	dbg_bulle_txt.custom_minimum_size = Vector2(420.0 if tw > 420.0 else 0.0, 0)
-	dbg_bulle.visible = true
-	dbg_bulle.reset_size()
-	dbg_bulle.position = at + Vector2(8, 14)
 
 
 func _dbg_bulle_cacher() -> void:
@@ -2028,7 +1968,6 @@ func _make_editor() -> CodeEdit:
 	e.text_changed.connect(func(): _maybe_complete(e))
 	e.text_changed.connect(func(): if running: _stop())  # sans bouton Arrêter : on corrige, ça s'arrête
 	e.text_changed.connect(func(): if dbg != null: _dbg_fermer())  # (le débogage montrait l'ancien programme)
-	e.gui_input.connect(func(ev: InputEvent): _dbg_clic_editeur(e, ev))
 	e.breakpoint_toggled.connect(func(_l): if dbg != null: dbg_rouge.disabled = _dbg_points().is_empty())
 	e.visible = false
 	return e
