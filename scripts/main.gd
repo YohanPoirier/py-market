@@ -116,6 +116,8 @@ var dbg_btn: Button  # l'icône (la coccinelle) qui ouvre le mode
 var dbg_bulle: PanelContainer = null  # la valeur d'une variable cliquée
 var dbg_bulle_txt: Label
 var dbg_glisse_x := -1.0  # (on glisse la poignée de l'heure)
+var dbg_glisse_cible := -1  # l'étape visée en glissant
+var dbg_glisse_t := 0  # (ms) la dernière fois que le magasin a suivi la poignée
 var dbg_puces: HBoxContainer = null  # « entrer dans … » / « revenir à l'appel », au bout de la ligne surlignée
 var derniere_graine := -1  # la journée du dernier lancement (c'est elle qu'on débogue)
 var fiche: PanelContainer = null  # la fiche du client cliqué
@@ -1380,19 +1382,28 @@ func _tick_de_heure(hh: float) -> int:
 func _time_bar_input(ev: InputEvent) -> void:
 	if dbg == null:
 		return
-	var press: bool = ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and not ev.pressed
-	if ev is InputEventMouseMotion and (ev.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
-		time_bar.queue_redraw()  # (on ne rejoue qu'au lâcher : voir l'heure visée en glissant)
+	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+		if ev.pressed:  # on attrape la poignée (ou on clique ailleurs sur la barre)
+			dbg_glisse_x = ev.position.x
+			dbg_glisse_cible = _dbg_etape_de_x(ev.position.x)
+		else:  # on lâche : la journée exactement à cet endroit
+			var k := _dbg_etape_de_x(ev.position.x)
+			dbg_glisse_x = -1.0
+			dbg_glisse_cible = -1
+			_dbg_aller(k)
+		time_bar.queue_redraw()
+	elif ev is InputEventMouseMotion and (ev.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0 and dbg_glisse_x >= 0.0:
+		# en glissant : le magasin suit (voir _process, qui rejoue au plus quelques fois par seconde)
 		dbg_glisse_x = ev.position.x
-		return
-	if not press:
-		return
-	dbg_glisse_x = -1.0
+		dbg_glisse_cible = _dbg_etape_de_x(ev.position.x)
+		time_bar.queue_redraw()
+
+
+func _dbg_etape_de_x(x: float) -> int:
 	var r := Rect2(Vector2(10, 21), Vector2(time_bar.size.x - 20, 11))
-	var f := clampf((ev.position.x - r.position.x) / r.size.x, 0.0, 1.0)
-	var lv: Dictionary = levels[cur]
-	var h: Array = lv.get("heures", [8.0, 20.0])
-	_dbg_aller(dbg.au_tick(_tick_de_heure(lerpf(float(h[0]), float(h[1]), f))))
+	var f := clampf((x - r.position.x) / r.size.x, 0.0, 1.0)
+	var h: Array = levels[cur].get("heures", [8.0, 20.0])
+	return dbg.au_tick(_tick_de_heure(lerpf(float(h[0]), float(h[1]), f)))
 
 
 func _dbg_bulle_cacher() -> void:
@@ -2787,6 +2798,9 @@ func _process(delta: float) -> void:
 			view.ev_t += delta  # (curiosités : en temps réel, quelle que soit la vitesse du jeu)
 		if not live:
 			view.queue_redraw()
+	if dbg != null and dbg_glisse_cible >= 0 and dbg_glisse_cible != dbg_k and Time.get_ticks_msec() - dbg_glisse_t >= 60:
+		_dbg_aller(dbg_glisse_cible)  # le magasin suit la poignée qu'on fait glisser
+		dbg_glisse_t = Time.get_ticks_msec()
 	if not running or world == null or sim_paused or user_paused or modal_kind != "":
 		return
 	var interval := 1.0 / float(tps)
