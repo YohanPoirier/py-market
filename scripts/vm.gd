@@ -44,7 +44,10 @@ var dbg_prev := -1
 var dbg_arrete := false
 var dbg_n_reprise := -1
 # (débogage) les valeurs renvoyées par les appels : [étapes déjà comptées, profondeur, appel, valeur]
-var dbg_retours: Array = []  # (arrêt au milieu d'un tick : les instructions déjà faites ce tick-là)
+var dbg_retours: Array = []
+# (débogage) l'état des variables au début d'une étape (pour colorer ce que la ligne a changé)
+var dbg_snap_at := -1
+var dbg_snaps: Dictionary = {}  # étape -> état (on garde les deux derniers)  # (arrêt au milieu d'un tick : les instructions déjà faites ce tick-là)
 
 
 ## Un nom de fonction utilisé sans parenthèses (« avancer », « x = lire_pile », « print(len) »).
@@ -98,6 +101,8 @@ func step() -> void:
 			dbg_count += 1
 			if dbg_journal:
 				dbg_log.append([int(ins[3]), frames.size(), int(host.tick_n) if host != null else 0])
+			if idx == dbg_stop or idx == dbg_snap_at:
+				_dbg_instantane(idx)
 			if idx == dbg_stop:  # on s'arrête avant cette ligne (elle n'est pas exécutée) ; step() la reprendra
 				dbg_arrete = true
 				dbg_n_reprise = n - 1
@@ -346,6 +351,24 @@ func step() -> void:
 				return
 	# seuil de réflexion dépassé sans action : le robot perd ce tour, on reprendra ici au tick suivant
 	thinking = true
+
+
+func _dbg_instantane(idx: int) -> void:
+	var loc := {}
+	for key in vars:
+		loc[key] = PyOps._repr(vars[key])
+	var glob := loc
+	if not frames.is_empty():
+		glob = {}
+		for key in globals_:
+			glob[key] = PyOps._repr(globals_[key])
+	var part := {}
+	if host != null and "partage" in host:
+		for key in host.partage:
+			part[key] = PyOps._repr(host.partage[key])
+	dbg_snaps[idx] = {"depth": frames.size(), "loc": loc, "glob": glob, "part": part}
+	while dbg_snaps.size() > 2:
+		dbg_snaps.erase(dbg_snaps.keys().min())
 
 
 func _dbg_retour(appel: String, v, debut := -1) -> void:

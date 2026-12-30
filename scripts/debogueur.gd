@@ -63,7 +63,7 @@ var k_cours := -1
 var rejoue := false  # (le dernier monde_a a recommencé la journée depuis le début)
 
 
-func monde_a(k: int):
+func monde_a(k: int, snap_at := -1):
 	rejoue = false
 	if w_cours == null or k < k_cours or (k_cours >= journal.size() and k != k_cours):
 		rejoue = true
@@ -74,6 +74,7 @@ func monde_a(k: int):
 	var w = w_cours
 	var vm = _vm_de(w)
 	vm.dbg_stop = k if k < journal.size() else -1
+	vm.dbg_snap_at = snap_at
 	vm.dbg_arrete = false
 	var g := 0
 	if k != k_cours or w.tick_n == 0:

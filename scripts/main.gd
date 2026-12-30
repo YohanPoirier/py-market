@@ -105,7 +105,6 @@ var dbg = null  # le Debogueur en cours, ou null
 var dbg_k := 0  # l'étape montrée
 var dbg_bar: HBoxContainer
 var dbg_info: Label
-var dbg_heure: LineEdit
 var dbg_vars: VBoxContainer  # le panneau des variables (mode débogage)
 var dbg_vars_btn: Button
 var dbg_vars_scroll: ScrollContainer
@@ -806,12 +805,6 @@ func _build_bottom_bar() -> void:
 	dbg_rouge = mk.call("▶▶", "Avancer jusqu'à la prochaine ligne marquée d'un point rouge. Pour en poser un, clique dans la marge, à gauche du numéro de la ligne", func(): _dbg_aller(dbg.jusqu_a(dbg_k, _dbg_points())))
 	dbg_rouge.icon = _point_rouge_icon()
 	dbg_rouge.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	dbg_heure = LineEdit.new()
-	dbg_heure.placeholder_text = "Aller à…"
-	dbg_heure.tooltip_text = "Aller à une heure (puis Entrée) ; on peut aussi cliquer sur la barre de l'heure"
-	dbg_heure.custom_minimum_size = Vector2(84, 46)
-	dbg_heure.text_submitted.connect(func(t: String): _dbg_aller_heure(t))
-	dbg_bar.add_child(dbg_heure)
 	bh.add_child(time_bar)
 	time_bar.gui_input.connect(_time_bar_input)
 	dbg_info = Label.new()
@@ -989,7 +982,7 @@ func _dbg_puces_maj(e: CodeEdit, ligne_loc: int) -> void:
 		var ev: CodeEdit = views.get(String(lc[0]))
 		var nom := _def_de(ev, int(lc[1])) if ev != null else ""
 		puce.call("↘ entrer dans %s()" % nom if nom != "" else "↘ entrer dans la fonction", "Suivre pas à pas la fonction que cette ligne appelle", func(): _dbg_aller(dbg_k + 1))
-	if k < j.size() and int(j[k][1]) > 0:  # on est dans une fonction
+	if false and k < j.size() and int(j[k][1]) > 0:  # (retiré : à repenser, la navigation dans les appels)
 		puce.call("↖ revenir à l'appel", "Finir la fonction d'un coup et revenir à la ligne qui l'a appelée", func(): _dbg_aller(dbg.sortir(dbg_k)))
 	dbg_puces.visible = dbg_puces.get_child_count() > 0
 	dbg_puces.set_meta("ligne", ligne_loc)
@@ -1134,6 +1127,14 @@ func _dbg_vars_maj() -> void:
 		cadres.append(["Variables partagées", world.partage])
 	var nb := 0
 	var maintenant: Dictionary = {}
+	# ce que la dernière ligne exécutée a changé : on compare à l'état du début de cette ligne
+	var avant: Dictionary = {}
+	if dbg_fait >= 0 and vm.dbg_snaps.has(dbg_fait):
+		var sn: Dictionary = vm.dbg_snaps[dbg_fait]
+		if depth > 0 and int(sn.depth) == depth:
+			avant[cadres[0][0]] = sn.loc
+		avant["Programme principal"] = sn.glob
+		avant["Variables partagées"] = sn.part
 	for cd in cadres:
 		var titre: String = cd[0]
 		var vs: Dictionary = cd[1]
@@ -1165,10 +1166,11 @@ func _dbg_vars_maj() -> void:
 				rv = rv.substr(0, 119) + "…"
 			maintenant[titre][nm] = rv
 			var etat := ""
-			if dbg_avant.has(titre):
-				if not dbg_avant[titre].has(nm):
+			if avant.has(titre):
+				var rv_plein: String = PyOps._repr(vs[nm])
+				if not avant[titre].has(nm):
 					etat = "Créée"
-				elif dbg_avant[titre][nm] != rv:
+				elif avant[titre][nm] != rv_plein:
 					etat = "Modifiée"
 			var row := PanelContainer.new()
 			var sb := StyleBoxFlat.new()
@@ -1349,7 +1351,7 @@ func _dbg_aller(k: int, depuis := -2) -> void:
 	dbg_fait = depuis if depuis >= 0 and depuis < k else k - 1
 	dbg_k = k
 	_dbg_bulle_cacher()
-	world = dbg.monde_a(k)
+	world = dbg.monde_a(k, dbg_fait)
 	view.world = world
 	view.alpha = 1.0
 	if dbg.rejoue:  # la journée a été rejouée depuis le début : ses sorties aussi
@@ -1437,20 +1439,6 @@ func _dbg_points() -> Array:
 		for l in ce.get_breakpointed_lines():
 			out.append(int(l) + 1 + int(o.nlib))
 	return out
-
-
-func _dbg_aller_heure(t: String) -> void:
-	if dbg == null:
-		return
-	var m := RegEx.create_from_string("^\\s*(\\d{1,2})\\s*(?:h|:)?\\s*(\\d{0,2})\\s*$").search(t.to_lower())
-	if m == null:
-		dbg_heure.text = ""
-		dbg_heure.placeholder_text = "ex. 10 h 30"
-		return
-	dbg_heure.text = ""
-	var hh := float(m.get_string(1)) + (float(m.get_string(2)) / 60.0 if m.get_string(2) != "" else 0.0)
-	_dbg_aller(dbg.au_tick(_tick_de_heure(hh)))
-	dbg_heure.release_focus()
 
 
 func _tick_de_heure(hh: float) -> int:
