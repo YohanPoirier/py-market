@@ -267,6 +267,15 @@ func _aller_etape(i: int, k: int) -> void:
 	if not bases.has(lid):
 		return
 	etape_k[lid] = clampi(k, 0, bases[lid].etapes.size() - 1)
+	var et: Dictionary = bases[lid].etapes[int(etape_k[lid])]
+	var marque := "%s#impose%d" % [lid, int(etape_k[lid])]
+	if et.has("code_impose") and not codes.has(marque):
+		codes[marque] = "1"
+		# une étape qui arrive avec un programme déjà écrit (celui de Marcel) : il remplace le tien, la première fois
+		for r in bases[lid].robots:
+			codes["%s/%s" % [lid, r.id]] = String(et.code_impose)
+			if i == cur and editors.has(r.id):  # (sinon l'éditeur ouvert réenregistrerait l'ancien programme)
+				editors[r.id].text = String(et.code_impose)
 	etape_max[lid] = maxi(int(etape_max.get(lid, 0)), int(etape_k[lid]))
 	levels[i] = Etapes.etape(bases[lid], int(etape_k[lid]))
 

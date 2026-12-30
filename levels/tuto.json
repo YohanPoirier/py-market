@@ -382,6 +382,144 @@
    }
   },
   {
+   "titre": "7 h 35 : le programme de Marcel",
+   "heures": [
+    7.5,
+    7.75
+   ],
+   "duree": 70,
+   "objectif": "propre",
+   "taches": {
+    "cases": [],
+    "plus_tard": [
+     [
+      6,
+      4,
+      24
+     ],
+     [
+      12,
+      4,
+      30
+     ]
+    ],
+    "sorte": "jus"
+   },
+   "api": [
+    "deplacer",
+    "nettoyer",
+    "sol"
+   ],
+   "syntaxe": [
+    "boucle_while",
+    "conditions",
+    "boucle_for",
+    "variables",
+    "arithmetique"
+   ],
+   "builtins": [
+    "range"
+   ],
+   "depart": [
+    3,
+    4
+   ],
+   "orientation": "est",
+   "employe": {
+    "pos": [
+     2,
+     6
+    ],
+    "bulle": "J'ai écrit un programme pour Robo !",
+    "face": 1
+   },
+   "code_impose": "# Le programme de Marcel : Robo fait des allers-retours dans l'allée\npas = 0\nsens = est\nwhile True:\n    if sol() == \"sale\":\n        nettoyer()\n    deplacer(sens)\n    pas = pas + 1\n    if pas == 8:\n        pas = 0\n        if sens == est:\n            sens = ouest\n        else:\n            sens = est\n",
+   "enonce": "Marcel a écrit lui-même un programme pour Robo : des allers-retours dans l'allée, en comptant les pas avec une variable pas, et une variable sens pour la direction. Il va bientôt renverser deux jus d'orange… mais son programme rate toujours la tache du bout de l'allée.\n\nLance la journée pour voir, puis cherche pourquoi avec le débogueur : clique sur la coccinelle, en bas à droite. La journée se rejoue, et « Avancer » exécute une ligne à la fois ; le panneau « Variables et retours », sous le code, montre pas et sens à chaque étape.\n\nLes taches ne tombent pas tout de suite : avancer ligne par ligne jusque-là serait long. Clique dans la marge, à gauche de la ligne nettoyer() : un point rouge s'y pose. Le bouton ▶▶ ● avance alors jusqu'au moment où Robo passe sur cette ligne, c'est-à-dire quand il trouve une tache.\n\nUne fois l'erreur trouvée, corrige le programme de Marcel.",
+   "solutions": {
+    "robo": "# Le programme de Marcel : Robo fait des allers-retours dans l'allée\npas = 0\nsens = est\nwhile True:\n    if sol() == \"sale\":\n        nettoyer()\n    deplacer(sens)\n    pas = pas + 1\n    if pas == 9:\n        pas = 0\n        if sens == est:\n            sens = ouest\n        else:\n            sens = est\n"
+   },
+   "test_mauvaise": {
+    "note": "Le programme de Marcel tel quel : Robo fait demi-tour une case trop tôt.",
+    "robots": {
+     "robo": "# Le programme de Marcel : Robo fait des allers-retours dans l'allée\npas = 0\nsens = est\nwhile True:\n    if sol() == \"sale\":\n        nettoyer()\n    deplacer(sens)\n    pas = pas + 1\n    if pas == 8:\n        pas = 0\n        if sens == est:\n            sens = ouest\n        else:\n            sens = est\n"
+    }
+   }
+  },
+  {
+   "titre": "7 h 45 : la panne du capteur",
+   "heures": [
+    7.75,
+    7.95
+   ],
+   "duree": 30,
+   "objectif": "propre",
+   "memoire": 240,
+   "taches": {
+    "cases": [
+     [
+      5,
+      4
+     ],
+     [
+      7,
+      4
+     ],
+     [
+      8,
+      4
+     ],
+     [
+      10,
+      4
+     ],
+     [
+      12,
+      4
+     ]
+    ],
+    "tenacite": 3,
+    "sorte": "confiture"
+   },
+   "api": [
+    "deplacer",
+    "nettoyer"
+   ],
+   "syntaxe": [
+    "boucle_while",
+    "conditions",
+    "boucle_for",
+    "variables",
+    "fonctions",
+    "arithmetique"
+   ],
+   "builtins": [
+    "range"
+   ],
+   "depart": [
+    3,
+    4
+   ],
+   "orientation": "est",
+   "employe": {
+    "pos": [
+     2,
+     6
+    ],
+    "bulle": "Cases 2, 4, 5, 7 et 9 !",
+    "face": 1
+   },
+   "enonce": "Catastrophe : le capteur du sol de Robo est en panne, sol() ne marche plus. Heureusement, Marcel a noté où il a fait tomber ses pots de confiture : aux cases 2, 4, 5, 7 et 9 de l'allée (la case 0 est celle où Robo démarre). Chaque tache demande trois coups de brosse.\n\nPas le temps de frotter toutes les cases trois fois : il faut aller droit aux taches. Mais la mémoire de Robo est petite, et écrire chaque trajet en entier ne tiendra pas.\n\nUne fonction regroupe des lignes qu'on veut réutiliser, sous un nom de ton choix :\n\ndef frotter():\n    nettoyer()\n    nettoyer()\n\nEnsuite, frotter() exécute ces lignes. Une fonction peut aussi recevoir une valeur, son paramètre : def avancer(n): … et avancer(3) l'exécute avec n = 3.",
+   "solutions": {
+    "robo": "def avancer_et_nettoyer(n):\n    for i in range(n):\n        deplacer(est)\n    nettoyer()\n    nettoyer()\n    nettoyer()\n\navancer_et_nettoyer(2)\navancer_et_nettoyer(2)\navancer_et_nettoyer(1)\navancer_et_nettoyer(2)\navancer_et_nettoyer(2)\n"
+   },
+   "test_mauvaise": {
+    "note": "Frotter trois fois chaque case : propre, mais beaucoup trop lent.",
+    "robots": {
+     "robo": "for i in range(9):\n    deplacer(est)\n    nettoyer()\n    nettoyer()\n    nettoyer()\n"
+    }
+   }
+  },
+  {
    "titre": "8 h : l'ouverture",
    "heures": [
     8.0,
@@ -410,7 +548,10 @@
    "syntaxe": [
     "boucle_while",
     "conditions",
-    "boucle_for"
+    "boucle_for",
+    "variables",
+    "fonctions",
+    "arithmetique"
    ],
    "builtins": [
     "range"

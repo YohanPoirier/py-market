@@ -315,7 +315,7 @@ func test_deplacer() -> void:
 
 func test_pas_de_bousculade() -> void:
 	# les clients ne se marchent pas dessus (dans le magasin) : on attend que la case se libère
-	var lv := load_level("tuto#6")
+	var lv := load_level("tuto#8")
 	var c := compile_all(lv, lv.solutions)
 	var ov := 0
 	for sd in range(1, 6):
@@ -335,7 +335,7 @@ func test_pas_de_bousculade() -> void:
 
 func test_tenues() -> void:
 	# tous les personnages sont différents, et ce sont les mêmes à chaque essai
-	for id in ["tuto#6", "debug_magasin"]:
+	for id in ["tuto#8", "debug_magasin"]:
 		var lv := load_level(id)
 		var c := compile_all(lv, lv.solutions)
 		var w1 := World.new(lv, c, 1)
@@ -358,7 +358,7 @@ func test_tenues() -> void:
 
 func test_fin_journee() -> void:
 	# la journée ne finit que quand le dernier client est sorti
-	var lv := load_level("tuto#6")
+	var lv := load_level("tuto#8")
 	var c := compile_all(lv, lv.solutions)
 	var restes := 0
 	for sd in range(1, 11):
@@ -955,7 +955,7 @@ func test_mauvaises() -> void:
 ## Mode débogage : avancer pas à pas (en continuant la journée) donne exactement la même journée que
 ## la rejouer depuis le début jusqu'à la même étape, et que la jouer sans arrêt.
 func test_debogueur() -> void:
-	for cas in [["caisse_somme", "bip", true], ["stands_plan", "hop", false], ["tuto#6", "robo", false]]:
+	for cas in [["caisse_somme", "bip", true], ["stands_plan", "hop", false], ["tuto#8", "robo", false]]:
 		var lv := load_level(cas[0])
 		var srcs: Dictionary = lv.solutions.duplicate()
 		if cas[2]:

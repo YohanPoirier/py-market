@@ -60,7 +60,7 @@ func _init() -> void:
 			fails += 1
 	# anciennes attaques : numérotées 1, 2, 3 ; rejouer l'attaque 1 donne la même chose, sans valider
 	main.attacks.clear()
-	main._aller_etape(L2, 6)
+	main._aller_etape(L2, 8)
 	main._select_level(L2)
 	main._close_modal()
 	main.editors["robo"].text = main.levels[L2].solutions["robo"]
@@ -83,7 +83,7 @@ func _init() -> void:
 		fails += 1
 	# un rejeu ne valide pas le niveau
 	main.unlocked = L2 + 1
-	main._aller_etape(L2, 6)
+	main._aller_etape(L2, 8)
 	main._select_level(L2)
 	main._close_modal()
 	main.editors["robo"].text = main.levels[L2].solutions["robo"]
@@ -127,7 +127,7 @@ func _init() -> void:
 	main._select_level(0)
 	main._close_modal()
 	main._close_editor()
-	main.editors["robo"].text = "x = 1\nfor i in range(3):\n    avancer()\n"
+	main.editors["robo"].text = "t = [1]\nfor i in range(3):\n    avancer()\n"  # (les listes ne sont pas encore permises)
 	main._on_run()
 	print("éditeur ouvert après erreur : ", main.editor_panel.visible, " (attendu : false)")
 	print("console : ", main.console.get_parsed_text().strip_edges().split("\n")[-1])

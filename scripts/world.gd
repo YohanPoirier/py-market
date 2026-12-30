@@ -167,6 +167,7 @@ var windows: Array = []  # {pos, out (vers l'extérieur), state : ferme | force,
 var bounds := Rect2i()  # rectangle qui contient toutes les cases de l'entrepôt
 # ---- le magasin (niveaux "theme": "magasin") ----
 var store := false
+var taches_plus_tard: Array = []  # [case, tick] : taches qui tombent pendant la journée (clé « plus_tard »)
 var stains: Dictionary = {}  # taches au sol : case -> sorte (lait, jus, soda, confiture, boue)
 var clients: Array = []  # clients qui traversent le magasin
 var mecontentement := 0  # +1 chaque fois qu'un client marche sur une case sale
@@ -813,6 +814,8 @@ func _init_store() -> void:
 		if not level.get("apercu", false):  # aperçu avant le lancement : le sol a l'air propre
 			for p in picks:
 				_add_stain(p, String(tcfg.get("sorte", STAIN_KINDS[rng.randi_range(0, STAIN_KINDS.size() - 1)])), tcfg.get("tenacite", 1))
+	for e in tcfg.get("plus_tard", []):  # [x, y, tick]
+		taches_plus_tard.append([Vector2i(int(e[0]), int(e[1])), int(e[2])])
 	# chutes pendant la journée dans une zone : "chutes": {"zone": [[x0, y0], [x1, y1]], "nombre",
 	# "debut", "fin" (ticks), "delai_max" (au-delà, une tache qui traîne fait perdre)}
 	if level.has("vigie"):
@@ -2858,8 +2861,12 @@ func _end_store() -> void:
 				message = "Une tache traîne depuis trop longtemps dans la zone (ligne %d, colonne %d) : Otto n'est pas content !" % [c.y, c.x]
 				return
 	var duree := int(level.get("duree", 0))
+	var a_venir := false  # (des taches vont encore tomber : la journée n'est pas finie)
+	for e in taches_plus_tard:
+		if int(e[1]) > tick_n:
+			a_venir = true
 	if level.get("objectif", "propre") == "propre":
-		if stains.is_empty():
+		if stains.is_empty() and not a_venir:
 			status = "victoire"
 			message = "Le sol est impeccable !"
 		elif duree > 0 and tick_n >= duree:
@@ -2929,6 +2936,9 @@ func tick() -> void:
 		tick_suspendu = -1
 	else:
 		tick_n += 1
+		for e in taches_plus_tard:  # (une tache qui tombe maintenant)
+			if int(e[1]) == tick_n:
+				_add_stain(e[0], String(level.get("taches", {}).get("sorte", "jus")), level.get("taches", {}).get("tenacite", 1))
 		if not scan_seq.is_empty() or not scan_seq_prev.is_empty():
 			scan_seq_prev = scan_seq
 			scan_seq = []
